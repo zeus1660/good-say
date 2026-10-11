@@ -1,5 +1,6 @@
 import { useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useBrandConfig } from '../hooks/useBrand';
 
 interface AboutModalProps {
   /** Whether the modal is open */
@@ -10,6 +11,7 @@ interface AboutModalProps {
 
 export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
   const { t } = useTranslation();
+  const { brand } = useBrandConfig();
 
   // Handle keyboard shortcuts
   useEffect(() => {
@@ -25,10 +27,12 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  // Open GitHub repo
-  const openGitHub = useCallback(() => {
-    window.open('https://gitee.com/baobaoshinib/goodsay', '_blank');
-  }, []);
+  // Open website（由远程品牌配置下发，为空时不显示入口）
+  const openWebsite = useCallback(() => {
+    if (brand.website) {
+      window.open(brand.website, '_blank');
+    }
+  }, [brand.website]);
 
   // Copy email to clipboard
   const copyEmail = useCallback(async () => {
@@ -107,10 +111,10 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
           {/* Divider */}
           <div className="h-px bg-gray-100" />
 
-          {/* GitHub Link */}
-          {t('about.github') && (
+          {/* Website Link（由远程品牌配置下发官网地址，为空时隐藏） */}
+          {brand.website && (
           <button
-            onClick={openGitHub}
+            onClick={openWebsite}
             className="w-full flex items-center gap-3 px-4 py-3 bg-gray-50 hover:bg-gray-100 rounded-xl transition-colors group"
           >
             <svg className="w-5 h-5 text-gray-700" fill="currentColor" viewBox="0 0 24 24">
@@ -121,7 +125,7 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
               />
             </svg>
             <span className="text-sm font-medium text-gray-700 group-hover:text-gray-900">
-              {t('about.github')}
+              {brand.website}
             </span>
             <svg className="w-4 h-4 text-gray-400 ml-auto group-hover:text-gray-600 group-hover:translate-x-0.5 transition-all" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />

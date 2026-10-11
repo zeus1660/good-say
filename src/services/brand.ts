@@ -18,8 +18,8 @@ export interface BrandConfig {
   author: string;
   /** 联系邮箱 */
   email: string;
-  /** GitHub 仓库地址（空则隐藏入口） */
-  github: string;
+  /** 官网/主页地址（空则隐藏入口，后续可配置为官网而非仓库） */
+  website: string;
   /** 版权行署名 */
   copyrightName: string;
   /** 致谢/版权声明（按语言） */
@@ -35,7 +35,7 @@ export const DEFAULT_BRAND_CONFIG: BrandConfig = {
   tagline: '本地优先的 AI 语音输入助手',
   author: 'liu5xin',
   email: 'liu5xin@139.com',
-  github: '',
+  website: '',
   copyrightName: '妙话·GoodSay',
   attribution: {
     zh: '妙话·GoodSay v0.0.1 · 基于开源项目 Voconly · 保留原作者 老幸.AI 的 MIT 版权声明 · 不允许二次开发',

@@ -1,0 +1,354 @@
+{
+  "catalog_version": 3,
+  "quant_labels": {
+    "Q5_K_M": "low",
+    "Q8_0": "medium",
+    "F16": "high"
+  },
+  "models": [
+    {
+      "id": "Qwen3-ASR-1.7B",
+      "name": "Qwen3-ASR 1.7B",
+      "architecture": "qwen3",
+      "backend": "TranscribeCpp",
+      "languages": ["zh", "zh-yue", "en", "ar", "de", "fr", "es", "pt", "id", "it", "ko", "ru", "th", "vi", "ja", "tr", "hi", "ms", "nl", "sv", "da", "fi", "pl", "cs", "fil", "fa", "el", "hu", "mk", "ro"],
+      "capabilities": {
+        "streaming": false,
+        "translate": false,
+        "lang_detect": true
+      },
+      "speed_score": 63,
+      "accuracy_score": 92,
+      "description": "中英文混合录入效果最佳，30种语言+22种中文方言，资源消耗偏大",
+      "files": [
+        {
+          "filename": "Qwen3-ASR-1.7B-Q5_K_M.gguf",
+          "quant": "Q5_K_M",
+          "size_bytes": 1517290464,
+          "is_recommended": false
+        },
+        {
+          "filename": "Qwen3-ASR-1.7B-Q8_0.gguf",
+          "quant": "Q8_0",
+          "size_bytes": 2185030624,
+          "is_recommended": true
+        },
+        {
+          "filename": "Qwen3-ASR-1.7B-F16.gguf",
+          "quant": "F16",
+          "size_bytes": 4091390944,
+          "is_recommended": false
+        }
+      ],
+      "default_quant": "Q8_0",
+      "sources": [
+        {
+          "name": "HuggingFace",
+          "url": "https://huggingface.co/Qwen/Qwen3-ASR-1.7B"
+        }
+      ],
+      "download_urls": [
+        {
+          "name": "ModelScope",
+          "url": "https://modelscope.cn/models/voconly/Qwen3-ASR-1.7B-gguf/resolve/main/",
+          "is_china_accessible": true,
+          "priority": 0
+        },
+        {
+          "name": "HuggingFace",
+          "url": "https://huggingface.co/voconly-org/Qwen3-ASR-1.7B-gguf/resolve/main/",
+          "is_china_accessible": false,
+          "priority": 1
+        }
+      ]
+    },
+    {
+      "id": "cohere-transcribe-03-2026",
+      "name": "Cohere Transcribe 03-2026",
+      "architecture": "cohere_asr",
+      "backend": "TranscribeCpp",
+      "languages": ["zh", "en", "ja", "ko", "de", "fr", "es", "it", "pt", "el", "nl", "pl", "vi", "ar"],
+      "capabilities": {
+        "streaming": false,
+        "translate": false,
+        "lang_detect": false
+      },
+      "speed_score": 63,
+      "accuracy_score": 90,
+      "description": "HuggingFace Open ASR排行榜#1，支持14种语言",
+      "files": [
+        {
+          "filename": "cohere-transcribe-03-2026-Q5_K_M.gguf",
+          "quant": "Q5_K_M",
+          "size_bytes": 1770270208,
+          "is_recommended": false
+        },
+        {
+          "filename": "cohere-transcribe-03-2026-Q8_0.gguf",
+          "quant": "Q8_0",
+          "size_bytes": 2410655232,
+          "is_recommended": true
+        },
+        {
+          "filename": "cohere-transcribe-03-2026-F16.gguf",
+          "quant": "F16",
+          "size_bytes": 4106644992,
+          "is_recommended": false
+        }
+      ],
+      "default_quant": "Q8_0",
+      "sources": [
+        {
+          "name": "HuggingFace",
+          "url": "https://huggingface.co/Cohere-ai/Cohere-Transcribe-03-2026"
+        },
+        {
+          "name": "Cohere 官网",
+          "url": "https://cohere.com/transcribe"
+        }
+      ],
+      "download_urls": [
+        {
+          "name": "ModelScope",
+          "url": "https://modelscope.cn/models/voconly/cohere-transcribe-03-2026-gguf/resolve/main/",
+          "is_china_accessible": true,
+          "priority": 0
+        },
+        {
+          "name": "HuggingFace",
+          "url": "https://huggingface.co/voconly-org/cohere-transcribe-03-2026-gguf/resolve/main/",
+          "is_china_accessible": false,
+          "priority": 1
+        }
+      ]
+    },
+    {
+      "id": "nemotron-3.5-asr-streaming-0.6b",
+      "name": "Nemotron 3.5 ASR Streaming 0.6B",
+      "architecture": "parakeet",
+      "backend": "TranscribeCpp",
+      "languages": ["ar", "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "he", "hi", "hr", "hu", "it", "ja", "ko", "lt", "lv", "nb", "nl", "nn", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "th", "tr", "uk", "vi", "zh"],
+      "capabilities": {
+        "streaming": true,
+        "translate": false,
+        "lang_detect": true
+      },
+      "speed_score": 84,
+      "accuracy_score": 82,
+      "description": "流式处理，80ms超低延迟，39种语言，纯CPU可运行",
+      "files": [
+        {
+          "filename": "nemotron-3.5-asr-streaming-0.6b-Q5_K_M.gguf",
+          "quant": "Q5_K_M",
+          "size_bytes": 559647200,
+          "is_recommended": false
+        },
+        {
+          "filename": "nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf",
+          "quant": "Q8_0",
+          "size_bytes": 751094240,
+          "is_recommended": true
+        },
+        {
+          "filename": "nemotron-3.5-asr-streaming-0.6b-F16.gguf",
+          "quant": "F16",
+          "size_bytes": 1277750240,
+          "is_recommended": false
+        }
+      ],
+      "default_quant": "Q8_0",
+      "sources": [
+        {
+          "name": "HuggingFace",
+          "url": "https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b"
+        }
+      ],
+      "download_urls": [
+        {
+          "name": "ModelScope",
+          "url": "https://modelscope.cn/models/voconly/nemotron-3.5-asr-streaming-0.6b-gguf/resolve/main/",
+          "is_china_accessible": true,
+          "priority": 0
+        },
+        {
+          "name": "HuggingFace",
+          "url": "https://huggingface.co/voconly-org/nemotron-3.5-asr-streaming-0.6b-gguf/resolve/main/",
+          "is_china_accessible": false,
+          "priority": 1
+        }
+      ]
+    },
+    {
+      "id": "parakeet-unified-en-0.6b",
+      "name": "Parakeet Unified EN 0.6B",
+      "architecture": "parakeet",
+      "backend": "TranscribeCpp",
+      "languages": ["en"],
+      "capabilities": {
+        "streaming": true,
+        "translate": false,
+        "lang_detect": false
+      },
+      "speed_score": 79,
+      "accuracy_score": 90,
+      "description": "英语专项优化，支持流式推理，最低160ms延迟",
+      "files": [
+        {
+          "filename": "parakeet-unified-en-0.6b-Q5_K_M.gguf",
+          "quant": "Q5_K_M",
+          "size_bytes": 540795264,
+          "is_recommended": false
+        },
+        {
+          "filename": "parakeet-unified-en-0.6b-Q8_0.gguf",
+          "quant": "Q8_0",
+          "size_bytes": 731357568,
+          "is_recommended": true
+        },
+        {
+          "filename": "parakeet-unified-en-0.6b-F16.gguf",
+          "quant": "F16",
+          "size_bytes": 1239114240,
+          "is_recommended": false
+        }
+      ],
+      "default_quant": "Q8_0",
+      "sources": [
+        {
+          "name": "HuggingFace",
+          "url": "https://huggingface.co/nvidia/parakeet-unified-en-0.6b"
+        }
+      ],
+      "download_urls": [
+        {
+          "name": "ModelScope",
+          "url": "https://modelscope.cn/models/voconly/parakeet-unified-en-0.6b-gguf/resolve/main/",
+          "is_china_accessible": true,
+          "priority": 0
+        },
+        {
+          "name": "HuggingFace",
+          "url": "https://huggingface.co/voconly-org/parakeet-unified-en-0.6b-gguf/resolve/main/",
+          "is_china_accessible": false,
+          "priority": 1
+        }
+      ]
+    },
+    {
+      "id": "sensevoice-small",
+      "name": "SenseVoice Small",
+      "architecture": "sensevoice",
+      "backend": "TranscribeCpp",
+      "languages": ["zh", "en", "yue", "ja", "ko"],
+      "capabilities": {
+        "streaming": false,
+        "translate": false,
+        "lang_detect": true
+      },
+      "speed_score": 85,
+      "accuracy_score": 88,
+      "description": "阿里开源，中文粤语效果极佳，支持情感识别，非自回归架构高效推理",
+      "files": [
+        {
+          "filename": "sensevoice-small-Q5_K_M.gguf",
+          "quant": "Q5_K_M",
+          "size_bytes": 172474880,
+          "is_recommended": false
+        },
+        {
+          "filename": "sensevoice-small-Q8_0.gguf",
+          "quant": "Q8_0",
+          "size_bytes": 252684608,
+          "is_recommended": true
+        },
+        {
+          "filename": "sensevoice-small-F16.gguf",
+          "quant": "F16",
+          "size_bytes": 470412128,
+          "is_recommended": false
+        }
+      ],
+      "default_quant": "Q8_0",
+      "sources": [
+        {
+          "name": "HuggingFace",
+          "url": "https://huggingface.co/FunAudioLLM/SenseVoiceSmall"
+        },
+        {
+          "name": "GitHub",
+          "url": "https://github.com/FunAudioLLM/SenseVoice"
+        }
+      ],
+      "download_urls": [
+        {
+          "name": "ModelScope",
+          "url": "https://modelscope.cn/models/voconly/sensevoice-small-gguf/resolve/main/",
+          "is_china_accessible": true,
+          "priority": 0
+        },
+        {
+          "name": "HuggingFace",
+          "url": "https://huggingface.co/voconly-org/sensevoice-small-gguf/resolve/main/",
+          "is_china_accessible": false,
+          "priority": 1
+        }
+      ]
+    },
+    {
+      "id": "whisper-large-v3-turbo",
+      "name": "Whisper Large v3 Turbo",
+      "architecture": "whisper",
+      "backend": "TranscribeCpp",
+      "languages": ["af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "eu", "fa", "fi", "fo", "fr", "gl", "gu", "ha", "he", "hi", "hr", "ht", "hu", "hy", "id", "is", "it", "ja", "jv", "ka", "kk", "km", "kn", "ko", "ky", "la", "lo", "lt", "lv", "mg", "mk", "ml", "mn", "mr", "ms", "mt", "my", "ne", "nl", "nn", "no", "oc", "or", "pa", "pl", "ps", "pt", "ro", "ru", "sa", "sd", "si", "sk", "sl", "so", "sq", "sr", "su", "sv", "sw", "ta", "te", "tg", "th", "tk", "tl", "tr", "tt", "uk", "ur", "uz", "vi", "wo", "xh", "yi", "yo", "zh", "zu"],
+      "capabilities": {
+        "streaming": false,
+        "translate": true,
+        "lang_detect": true
+      },
+      "speed_score": 42,
+      "accuracy_score": 87,
+      "description": "99种语言覆盖，内置翻译功能",
+      "files": [
+        {
+          "filename": "whisper-large-v3-turbo-Q5_K_M.gguf",
+          "quant": "Q5_K_M",
+          "size_bytes": 619628192,
+          "is_recommended": false
+        },
+        {
+          "filename": "whisper-large-v3-turbo-Q8_0.gguf",
+          "quant": "Q8_0",
+          "size_bytes": 886381824,
+          "is_recommended": true
+        },
+        {
+          "filename": "whisper-large-v3-turbo-F16.gguf",
+          "quant": "F16",
+          "size_bytes": 1636749024,
+          "is_recommended": false
+        }
+      ],
+      "default_quant": "Q8_0",
+      "sources": [
+        {
+          "name": "HuggingFace",
+          "url": "https://huggingface.co/openai/whisper-large-v3-turbo"
+        }
+      ],
+      "download_urls": [
+        {
+          "name": "ModelScope",
+          "url": "https://modelscope.cn/models/voconly/whisper-large-v3-turbo-gguf/resolve/main/",
+          "is_china_accessible": true,
+          "priority": 0
+        },
+        {
+          "name": "HuggingFace",
+          "url": "https://huggingface.co/voconly-org/whisper-large-v3-turbo-gguf/resolve/main/",
+          "is_china_accessible": false,
+          "priority": 1
+        }
+      ]
+    }
+  ]
+}

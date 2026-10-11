@@ -1,0 +1,195 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    /* 正文使用 IBM Plex Sans，中文使用苹方/思源黑体 */
+    font-family: 'IBM Plex Sans', 'PingFang SC', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Microsoft YaHei', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* 标题使用 Inter 字体 */
+  h1, h2, h3, h4, h5, h6 {
+    font-family: 'Inter', 'PingFang SC', -apple-system, BlinkMacSystemFont, sans-serif;
+    letter-spacing: -0.02em; /* 标题字间距收紧，更现代 */
+  }
+
+  /* 快捷键显示使用等宽字体 */
+  .font-mono, code, kbd {
+    font-family: 'JetBrains Mono', 'SF Mono', Monaco, Consolas, monospace;
+    letter-spacing: 0.05em;
+  }
+
+  body {
+    @apply text-gray-900 antialiased;
+    /* 透明背景，让 App.tsx 中的容器背景色生效 */
+    background: transparent;
+  }
+
+  /* Hide scrollbar for all elements */
+  ::-webkit-scrollbar {
+    display: none;
+  }
+
+  * {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply px-4 py-2 rounded-lg font-medium transition-all duration-200 ease-in-out;
+  }
+
+  .btn-primary {
+    @apply bg-gray-900 text-white hover:bg-gray-800 active:scale-95;
+  }
+
+  .btn-secondary {
+    @apply bg-gray-100 text-gray-700 hover:bg-gray-200 active:scale-95;
+  }
+
+  .btn-danger {
+    @apply bg-red-50 text-red-600 hover:bg-red-100 active:scale-95;
+  }
+
+  .card {
+    @apply bg-white rounded-2xl shadow-sm border border-gray-100;
+  }
+
+  .input {
+    @apply w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-gray-900 focus:border-transparent transition-all duration-200;
+  }
+
+  .label {
+    @apply block text-sm font-medium text-gray-700 mb-2;
+  }
+
+  /* 标题层次 */
+  .heading-1 {
+    @apply text-2xl font-semibold tracking-tight text-gray-900;
+  }
+
+  .heading-2 {
+    @apply text-xl font-semibold tracking-tight text-gray-900;
+  }
+
+  .heading-3 {
+    @apply text-lg font-semibold text-gray-900;
+  }
+
+  /* 正文层次 */
+  .body-base {
+    @apply text-base leading-relaxed text-gray-700;
+  }
+
+  .body-sm {
+    @apply text-sm leading-relaxed text-gray-600;
+  }
+
+  /* 辅助文字 */
+  .text-muted {
+    @apply text-sm text-gray-500;
+  }
+
+  /* 标签文字 */
+  .label-text {
+    @apply text-xs font-medium uppercase tracking-wide text-gray-500;
+  }
+}
+
+/* Animation keyframes */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes scaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Animation utilities */
+.animate-fade-in {
+  animation: fadeIn 0.3s ease-out;
+}
+
+.animate-slide-in {
+  animation: slideIn 0.3s ease-out;
+}
+
+.animate-scale-in {
+  animation: scaleIn 0.2s ease-out;
+}
+
+@keyframes slideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-slide-in-right {
+  animation: slideInRight 0.3s ease-out;
+}
+
+/* Shimmer animation for progress bars */
+@keyframes shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.animate-shimmer {
+  animation: shimmer 2s infinite linear;
+}
+
+/* Loading dots animation - sequential pulse */
+@keyframes loadingDot {
+  0%, 100% {
+    opacity: 0.3;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+
+.animate-loading-dot {
+  animation: loadingDot 1.2s ease-in-out infinite;
+}

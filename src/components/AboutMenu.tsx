@@ -8,7 +8,7 @@ export default function AboutMenu() {
   const [showAboutModal, setShowAboutModal] = useState(false);
 
   const openGitHubStar = useCallback(() => {
-    openUrl('https://github.com/xinkyle/Voconly');
+    openUrl('https://gitee.com/baobaoshinib/goodsay');
   }, []);
 
   return (
@@ -38,7 +38,7 @@ export default function AboutMenu() {
         {/* Star button */}
         <button
           onClick={openGitHubStar}
-          title="在 GitHub 上给项目点个 Star ⭐"
+          title="在 Gitee 上给项目点个 Star ⭐"
           className="p-2 text-yellow-500 hover:scale-110 rounded-lg transition-transform duration-200"
         >
           <svg

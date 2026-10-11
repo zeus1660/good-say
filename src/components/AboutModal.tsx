@@ -27,7 +27,7 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
 
   // Open GitHub repo
   const openGitHub = useCallback(() => {
-    window.open('https://github.com/xinkyle/Voconly', '_blank');
+    window.open('https://gitee.com/baobaoshinib/goodsay', '_blank');
   }, []);
 
   // Copy email to clipboard

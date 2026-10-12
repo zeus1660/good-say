@@ -1,6 +1,9 @@
-import { useEffect, useCallback } from 'react';
+import { useEffect, useCallback, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useBrandConfig } from '../hooks/useBrand';
+import { fetchAboutConfig, DEFAULT_ABOUT_CONFIG, type AboutConfig } from '../services/about';
+import { getCurrentVersion } from '../services/updater';
 
 interface AboutModalProps {
   /** Whether the modal is open */
@@ -12,6 +15,25 @@ interface AboutModalProps {
 export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
   const { t } = useTranslation();
   const { brand } = useBrandConfig();
+  const [about, setAbout] = useState<AboutConfig | null>(null);
+  const [version, setVersion] = useState('');
+
+  // 打开弹窗时拉取远程关于配置（失败/未配置保持 null，回退本地默认）
+  useEffect(() => {
+    if (!isOpen) return;
+    let alive = true;
+    setAbout(null);
+    fetchAboutConfig().then((cfg) => {
+      if (alive) setAbout(cfg);
+    });
+    // 版本号始终用本地值，不从服务端下发
+    getCurrentVersion().then((v) => {
+      if (alive) setVersion(v);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [isOpen]);
 
   // Handle keyboard shortcuts
   useEffect(() => {
@@ -27,26 +49,29 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  // Open website（由远程品牌配置下发，为空时不显示入口）
+  // 官网地址：优先服务端关于配置，回退品牌配置
+  const website = about ? about.website : brand.website;
+
+  // Open website（为空时不显示入口）
   const openWebsite = useCallback(() => {
-    if (brand.website) {
-      window.open(brand.website, '_blank');
+    if (website) {
+      window.open(website, '_blank');
     }
-  }, [brand.website]);
+  }, [website]);
 
   // Copy email to clipboard
   const copyEmail = useCallback(async () => {
     try {
-      await navigator.clipboard.writeText('liu5xin@139.com');
+      await navigator.clipboard.writeText(about?.email ?? 'liu5xin@139.com');
     } catch (err) {
       console.error('Failed to copy email:', err);
     }
-  }, []);
+  }, [about?.email]);
 
   // Don't render if closed
   if (!isOpen) return null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       {/* Backdrop */}
       <div
@@ -55,15 +80,15 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
       />
 
       {/* Modal */}
-      <div className="relative w-full max-w-md mx-4 bg-white rounded-2xl shadow-2xl overflow-hidden animate-slide-in">
+      <div className="relative w-full max-w-2xl mx-4 bg-brand-mint-soft/80 backdrop-blur-xl rounded-2xl shadow-2xl overflow-hidden animate-slide-in border border-brand-line/60">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <h2 className="text-base font-semibold text-gray-900">
+          <h2 className="text-base font-semibold text-gray-800">
             {t('about.title')}
           </h2>
           <button
             onClick={onClose}
-            className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+            className="p-2 text-brand/60 hover:text-brand hover:bg-gray-100 rounded-lg transition-colors"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -76,21 +101,21 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
           {/* Author Section */}
           <div className="flex items-center gap-4">
             <div className="w-9 h-9 rounded-full bg-gradient-to-br from-gray-100 to-gray-200 flex items-center justify-center">
-              <svg className="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-4 h-4 text-brand/80" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
               </svg>
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-semibold text-gray-900">
-                {t('about.author')}
+              <p className="text-sm font-semibold text-gray-800">
+                {about ? about.author : t('about.author')}
               </p>
-              <p className="text-sm text-gray-500 truncate">
-                {t('about.email')}
+              <p className="text-sm text-brand/70 truncate">
+                {about ? about.email : t('about.email')}
               </p>
             </div>
             <button
               onClick={copyEmail}
-              className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+              className="p-2 text-brand/60 hover:text-brand hover:bg-gray-100 rounded-lg transition-colors"
               title="复制邮箱"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -100,72 +125,81 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
           </div>
 
           {/* Divider */}
-          <div className="h-px bg-gray-100" />
+          <div className="h-px bg-white/70" />
 
           {/* Project Description */}
           <div>
-            <p className="text-xs text-gray-400 mb-2">{t('about.project')}</p>
-            <p className="text-sm text-gray-700">{t('about.description')}</p>
+            <p className="text-xs text-brand/60 mb-2">{t('about.project')}</p>
+            <p className="text-sm font-semibold text-gray-800">
+              {about ? about.appName : DEFAULT_ABOUT_CONFIG.appName}
+            </p>
+            <p className="text-sm text-brand/80 mt-1">
+              {about ? about.description : DEFAULT_ABOUT_CONFIG.description}
+            </p>
           </div>
 
           {/* Divider */}
-          <div className="h-px bg-gray-100" />
+          <div className="h-px bg-white/70" />
 
-          {/* Website Link（由远程品牌配置下发官网地址，为空时隐藏） */}
-          {brand.website && (
+          {/* Website Link（优先远程关于配置，回退品牌配置；为空时隐藏） */}
+          {website && (
           <button
             onClick={openWebsite}
-            className="w-full flex items-center gap-3 px-4 py-3 bg-gray-50 hover:bg-gray-100 rounded-xl transition-colors group"
+            className="w-full flex items-center gap-3 px-4 py-3 bg-white/60 backdrop-blur-xl hover:bg-gray-100 rounded-xl transition-colors group"
           >
-            <svg className="w-5 h-5 text-gray-700" fill="currentColor" viewBox="0 0 24 24">
+            <svg className="w-5 h-5 text-brand/80" fill="currentColor" viewBox="0 0 24 24">
               <path
                 fillRule="evenodd"
                 clipRule="evenodd"
                 d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"
               />
             </svg>
-            <span className="text-sm font-medium text-gray-700 group-hover:text-gray-900">
-              {brand.website}
+            <span className="text-sm font-medium text-brand/80 group-hover:text-brand">
+              {website}
             </span>
-            <svg className="w-4 h-4 text-gray-400 ml-auto group-hover:text-gray-600 group-hover:translate-x-0.5 transition-all" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-4 h-4 text-brand/60 ml-auto group-hover:text-brand group-hover:translate-x-0.5 transition-all" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
             </svg>
           </button>
           )}
 
           {/* Divider */}
-          <div className="h-px bg-gray-100" />
+          <div className="h-px bg-white/70" />
 
           {/* Acknowledgments */}
           <div>
-            <p className="text-xs text-gray-400 mb-2">{t('about.acknowledgments')}</p>
+            <p className="text-xs text-brand/60 mb-2">{t('about.acknowledgments')}</p>
             <div className="flex flex-wrap gap-2">
-              <span className="inline-flex px-3 py-1.5 bg-teal-50 rounded-lg text-xs font-medium text-teal-700">
-                老幸.AI
-              </span>
-              <span className="inline-flex px-3 py-1.5 bg-gray-100 rounded-lg text-xs font-medium text-gray-600">
-                whisper.cpp
-              </span>
-              <span className="inline-flex px-3 py-1.5 bg-gray-100 rounded-lg text-xs font-medium text-gray-600">
-                Tauri
-              </span>
-              <span className="inline-flex px-3 py-1.5 bg-gray-100 rounded-lg text-xs font-medium text-gray-600">
-                Qwen
-              </span>
+              {(about ? about.acknowledgements : DEFAULT_ABOUT_CONFIG.acknowledgements).map((ack, i) => (
+                <span
+                  key={ack}
+                  className={
+                    i === 0
+                      ? 'inline-flex px-3 py-1.5 bg-teal-50 rounded-lg text-xs font-medium text-teal-700'
+                      : 'inline-flex px-3 py-1.5 bg-white/70 rounded-lg text-xs font-medium text-brand/80'
+                  }
+                >
+                  {ack}
+                </span>
+              ))}
             </div>
-            <p className="text-xs text-gray-400 mt-2">{t('about.attribution')}</p>
+            <p className="text-xs text-brand/60 mt-2">{t('about.attribution')}</p>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3 bg-gray-50 border-t border-gray-100">
-          <div className="flex items-center justify-center">
-            <p className="text-xs text-gray-400">
-              &copy; {new Date().getFullYear()} 妙话·GoodSay
+        <div className="px-6 py-3 bg-white/60 backdrop-blur-xl border-t border-gray-100">
+          <div className="flex items-center justify-center gap-2">
+            <p className="text-xs text-brand/60">
+              &copy; {new Date().getFullYear()} {about ? about.copyright : '妙话·GoodSay'}
             </p>
+            {version && version !== 'unknown' && (
+              <span className="text-xs text-brand/40">· v{version}</span>
+            )}
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

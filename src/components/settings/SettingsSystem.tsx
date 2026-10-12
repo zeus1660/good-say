@@ -12,9 +12,13 @@ const log = createLogger('SettingsSystem');
 interface SettingsSystemProps {
   config: AppConfig;
   onSave: (config: AppConfig) => void;
+  /** 激活状态（设置页入口展示）：ok=已激活 / trial=试用中 / locked=未激活 */
+  activationStatus?: { phase: 'ok' | 'trial' | 'locked'; remaining?: number };
+  /** 打开激活页（切换到 activation tab） */
+  onOpenActivation?: () => void;
 }
 
-export default function SettingsSystem({ config, onSave }: SettingsSystemProps) {
+export default function SettingsSystem({ config, onSave, activationStatus, onOpenActivation }: SettingsSystemProps) {
   const { t, i18n } = useTranslation();
   const [autostartEnabled, setAutostartEnabled] = useState<boolean>(config.autoStart ?? true);
   const [minimizeToTray, setMinimizeToTray] = useState<boolean>(config.minimizeToTrayOnStartup ?? true);
@@ -156,8 +160,8 @@ export default function SettingsSystem({ config, onSave }: SettingsSystemProps) 
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center py-12">
-        <div className="w-8 h-8 border-2 border-amber-500 border-t-transparent rounded-full animate-spin mb-4"></div>
-        <p className="text-gray-500">{t('settings.system.loadingSystem')}</p>
+        <div className="w-8 h-8 border-2 border-brand-mint border-t-transparent rounded-full animate-spin mb-4"></div>
+        <p className="text-brand/70">{t('settings.system.loadingSystem')}</p>
       </div>
     );
   }
@@ -166,9 +170,47 @@ export default function SettingsSystem({ config, onSave }: SettingsSystemProps) 
     <div>
       {/* Header */}
       <div className="mb-6">
-        <h2 className="text-xl font-semibold text-gray-900">{t('settings.system.title')}</h2>
-        <p className="text-sm text-gray-500 mt-1">{t('settings.system.subtitle')}</p>
+        <h2 className="text-xl font-semibold text-brand-deep">{t('settings.system.title')}</h2>
+        <p className="text-sm text-brand/70 mt-1">{t('settings.system.subtitle')}</p>
       </div>
+
+      {/* 激活状态入口 */}
+      {onOpenActivation && (
+        <button
+          onClick={onOpenActivation}
+          className="w-full mb-6 flex items-center justify-between p-4 rounded-xl border border-gray-100 bg-white/60 backdrop-blur-xl hover:bg-gray-100 transition-all duration-200 cursor-pointer text-left"
+        >
+          <div className="flex items-center">
+            <div className="w-9 h-9 bg-white/70 rounded-lg flex items-center justify-center mr-3">
+              <svg className="w-4 h-4 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4v-3l4.586-4.586A6 6 0 1119 9z" />
+              </svg>
+            </div>
+            <div>
+              <p className="font-semibold text-sm text-gray-800">激活码</p>
+              <p className="text-xs text-brand/70">管理激活状态与试用模式</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
+              activationStatus?.phase === 'ok'
+                ? 'bg-brand-mint/20 text-brand-mint'
+                : activationStatus?.phase === 'trial'
+                ? 'bg-brand-mint-soft/20 text-brand'
+                : 'bg-white/70 text-brand/60'
+            }`}>
+              {activationStatus?.phase === 'ok'
+                ? '已激活'
+                : activationStatus?.phase === 'trial'
+                ? `试用中（剩余${activationStatus.remaining ?? 0}次）`
+                : '未激活'}
+            </span>
+            <svg className="w-4 h-4 text-brand/60" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+            </svg>
+          </div>
+        </button>
+      )}
 
       {/* Error message */}
       {error && (
@@ -181,24 +223,24 @@ export default function SettingsSystem({ config, onSave }: SettingsSystemProps) 
       <div className="space-y-2">
         {/* Auto-start setting */}
         <div className={`flex items-center justify-between p-3 rounded-xl border border-gray-100 transition-all duration-200 ${
-          autostartEnabled ? 'bg-gray-100' : 'bg-white hover:bg-gray-50'
+          autostartEnabled ? 'bg-white/70' : 'bg-white/60 backdrop-blur-xl hover:bg-gray-100'
         }`}>
           <div className="flex items-center">
-            <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center mr-3">
-              <svg className={`w-4 h-4 ${autostartEnabled ? 'text-gray-900' : 'text-gray-500'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
+              <svg className={`w-4 h-4 ${autostartEnabled ? 'text-gray-800' : 'text-brand/70'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
             </div>
             <div>
-              <p className="font-semibold text-sm text-gray-900">{t('settings.system.autostart')}</p>
-              <p className="text-xs text-gray-500">{t('settings.system.autostartDesc')}</p>
+              <p className="font-semibold text-sm text-gray-800">{t('settings.system.autostart')}</p>
+              <p className="text-xs text-brand/70">{t('settings.system.autostartDesc')}</p>
             </div>
           </div>
           <button
             onClick={() => handleAutostartToggle(!autostartEnabled)}
             disabled={saving}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-gray-700 focus:ring-offset-2 ${
-              autostartEnabled ? 'bg-gray-700' : 'bg-gray-200'
+            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-brand-mint focus:ring-offset-2 ${
+              autostartEnabled ? 'bg-brand/70' : 'bg-white/80'
             } ${saving ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
           >
             <span
@@ -211,23 +253,23 @@ export default function SettingsSystem({ config, onSave }: SettingsSystemProps) 
 
         {/* Minimize to tray on startup setting */}
         <div className={`flex items-center justify-between p-3 rounded-xl border border-gray-100 transition-all duration-200 ${
-          minimizeToTray ? 'bg-gray-100' : 'bg-white hover:bg-gray-50'
+          minimizeToTray ? 'bg-white/70' : 'bg-white/60 backdrop-blur-xl hover:bg-gray-100'
         }`}>
           <div className="flex items-center">
-            <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center mr-3">
-              <svg className={`w-4 h-4 ${minimizeToTray ? 'text-gray-900' : 'text-gray-500'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
+              <svg className={`w-4 h-4 ${minimizeToTray ? 'text-gray-800' : 'text-brand/70'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 12H4" />
               </svg>
             </div>
             <div>
-              <p className="font-semibold text-sm text-gray-900">{t('settings.system.minimizeToTray')}</p>
-              <p className="text-xs text-gray-500">{t('settings.system.minimizeToTrayDesc')}</p>
+              <p className="font-semibold text-sm text-gray-800">{t('settings.system.minimizeToTray')}</p>
+              <p className="text-xs text-brand/70">{t('settings.system.minimizeToTrayDesc')}</p>
             </div>
           </div>
           <button
             onClick={() => handleMinimizeToTrayToggle(!minimizeToTray)}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-gray-700 focus:ring-offset-2 ${
-              minimizeToTray ? 'bg-gray-700' : 'bg-gray-200'
+            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-brand-mint focus:ring-offset-2 ${
+              minimizeToTray ? 'bg-brand/70' : 'bg-white/80'
             } cursor-pointer`}
           >
             <span
@@ -239,22 +281,22 @@ export default function SettingsSystem({ config, onSave }: SettingsSystemProps) 
         </div>
 
         {/* Language setting */}
-        <div className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-white hover:bg-gray-50 transition-all duration-200">
+        <div className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-white/60 backdrop-blur-xl hover:bg-gray-100 transition-all duration-200">
           <div className="flex items-center">
-            <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center mr-3">
-              <svg className="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
+              <svg className="w-4 h-4 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" />
               </svg>
             </div>
             <div>
-              <p className="font-semibold text-sm text-gray-900">{t('settings.system.language')}</p>
-              <p className="text-xs text-gray-500">{t('settings.system.languageDesc')}</p>
+              <p className="font-semibold text-sm text-gray-800">{t('settings.system.language')}</p>
+              <p className="text-xs text-brand/70">{t('settings.system.languageDesc')}</p>
             </div>
           </div>
           <select
             value={i18n.language}
             onChange={(e) => i18n.changeLanguage(e.target.value)}
-            className="px-3 py-1.5 bg-gray-100 border-0 rounded-lg text-xs font-medium text-gray-900 focus:ring-2 focus:ring-gray-900 cursor-pointer"
+            className="px-3 py-1.5 bg-white/70 border-0 rounded-lg text-xs font-medium text-gray-800 focus:ring-2 focus:ring-brand-mint cursor-pointer"
           >
             <option value="zh">{t('settings.system.languageZh')}</option>
             <option value="en">{t('settings.system.languageEn')}</option>
@@ -263,23 +305,23 @@ export default function SettingsSystem({ config, onSave }: SettingsSystemProps) 
 
         {/* Check updates setting */}
         <div className={`flex items-center justify-between p-3 rounded-xl border border-gray-100 transition-all duration-200 ${
-          checkUpdates ? 'bg-gray-100' : 'bg-white hover:bg-gray-50'
+          checkUpdates ? 'bg-white/70' : 'bg-white/60 backdrop-blur-xl hover:bg-gray-100'
         }`}>
           <div className="flex items-center">
-            <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center mr-3">
-              <svg className={`w-4 h-4 ${checkUpdates ? 'text-gray-900' : 'text-gray-500'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
+              <svg className={`w-4 h-4 ${checkUpdates ? 'text-gray-800' : 'text-brand/70'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
               </svg>
             </div>
             <div>
-              <p className="font-semibold text-sm text-gray-900">{t('settings.system.checkUpdates')}</p>
-              <p className="text-xs text-gray-500">{t('settings.system.checkUpdatesDesc')}</p>
+              <p className="font-semibold text-sm text-gray-800">{t('settings.system.checkUpdates')}</p>
+              <p className="text-xs text-brand/70">{t('settings.system.checkUpdatesDesc')}</p>
             </div>
           </div>
           <button
             onClick={() => handleCheckUpdatesToggle(!checkUpdates)}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-gray-700 focus:ring-offset-2 ${
-              checkUpdates ? 'bg-gray-700' : 'bg-gray-200'
+            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-brand-mint focus:ring-offset-2 ${
+              checkUpdates ? 'bg-brand/70' : 'bg-white/80'
             } cursor-pointer`}
           >
             <span
@@ -291,22 +333,22 @@ export default function SettingsSystem({ config, onSave }: SettingsSystemProps) 
         </div>
 
         {/* ASR Idle Timeout setting */}
-        <div className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-white hover:bg-gray-50 transition-all duration-200">
+        <div className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-white/60 backdrop-blur-xl hover:bg-gray-100 transition-all duration-200">
           <div className="flex items-center">
-            <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center mr-3">
-              <svg className="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
+              <svg className="w-4 h-4 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
             </div>
             <div>
-              <p className="font-semibold text-sm text-gray-900">{t('settings.system.asrIdleTimeout')}</p>
-              <p className="text-xs text-gray-500">{t('settings.system.asrIdleTimeoutDesc')}</p>
+              <p className="font-semibold text-sm text-gray-800">{t('settings.system.asrIdleTimeout')}</p>
+              <p className="text-xs text-brand/70">{t('settings.system.asrIdleTimeoutDesc')}</p>
             </div>
           </div>
           <select
             value={asrIdleTimeout === 0 ? 0 : Math.floor(asrIdleTimeout / 60)}
             onChange={(e) => handleAsrIdleTimeoutChange(parseInt(e.target.value))}
-            className="px-3 py-1.5 bg-gray-100 border-0 rounded-lg text-xs font-medium text-gray-900 focus:ring-2 focus:ring-gray-900 cursor-pointer"
+            className="px-3 py-1.5 bg-white/70 border-0 rounded-lg text-xs font-medium text-gray-800 focus:ring-2 focus:ring-brand-mint cursor-pointer"
           >
             <option value={0}>{t('settings.system.asrIdleTimeoutDisabled')}</option>
             <option value={1}>{t('settings.system.asrIdleTimeout1min')}</option>
@@ -319,22 +361,22 @@ export default function SettingsSystem({ config, onSave }: SettingsSystemProps) 
         </div>
 
         {/* Preview height setting */}
-        <div className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-white hover:bg-gray-50 transition-all duration-200">
+        <div className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-white/60 backdrop-blur-xl hover:bg-gray-100 transition-all duration-200">
           <div className="flex items-center">
-            <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center mr-3">
-              <svg className="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
+              <svg className="w-4 h-4 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h7" />
               </svg>
             </div>
             <div>
-              <p className="font-semibold text-sm text-gray-900">{t('settings.system.previewHeight')}</p>
-              <p className="text-xs text-gray-500">{t('settings.system.previewHeightDesc')}</p>
+              <p className="font-semibold text-sm text-gray-800">{t('settings.system.previewHeight')}</p>
+              <p className="text-xs text-brand/70">{t('settings.system.previewHeightDesc')}</p>
             </div>
           </div>
           <select
             value={previewHeight}
             onChange={(e) => handlePreviewHeightChange(e.target.value as PreviewHeight)}
-            className="px-3 py-1.5 bg-gray-100 border-0 rounded-lg text-xs font-medium text-gray-900 focus:ring-2 focus:ring-gray-900 cursor-pointer"
+            className="px-3 py-1.5 bg-white/70 border-0 rounded-lg text-xs font-medium text-gray-800 focus:ring-2 focus:ring-brand-mint cursor-pointer"
           >
             <option value="high">{t('settings.system.previewHeightHigh')}</option>
             <option value="medium">{t('settings.system.previewHeightMedium')}</option>
@@ -343,23 +385,23 @@ export default function SettingsSystem({ config, onSave }: SettingsSystemProps) 
         </div>
 
         {/* Microphone setting */}
-        <div className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-white hover:bg-gray-50 transition-all duration-200">
+        <div className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-white/60 backdrop-blur-xl hover:bg-gray-100 transition-all duration-200">
           <div className="flex items-center">
-            <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center mr-3">
-              <svg className="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
+              <svg className="w-4 h-4 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
               </svg>
             </div>
             <div>
-              <p className="font-semibold text-sm text-gray-900">{t('settings.system.defaultMic')}</p>
-              <p className="text-xs text-gray-500">{t('settings.system.defaultMicDesc')}</p>
+              <p className="font-semibold text-sm text-gray-800">{t('settings.system.defaultMic')}</p>
+              <p className="text-xs text-brand/70">{t('settings.system.defaultMicDesc')}</p>
             </div>
           </div>
           <select
             value={selectedMic}
             onChange={(e) => handleMicrophoneChange(e.target.value)}
             disabled={micLoading}
-            className="px-3 py-1.5 bg-gray-100 border-0 rounded-lg text-xs font-medium text-gray-900 focus:ring-2 focus:ring-gray-900 cursor-pointer w-auto min-w-[140px] max-w-[420px]"
+            className="px-3 py-1.5 bg-white/70 border-0 rounded-lg text-xs font-medium text-gray-800 focus:ring-2 focus:ring-brand-mint cursor-pointer w-auto min-w-[140px] max-w-[420px]"
           >
             <option value="">{t('settings.system.autoMic')}</option>
             {microphones.map((mic) => (
@@ -372,21 +414,21 @@ export default function SettingsSystem({ config, onSave }: SettingsSystemProps) 
 
 
         {/* Open log directory */}
-        <div className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-white hover:bg-gray-50 transition-all duration-200">
+        <div className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-white/60 backdrop-blur-xl hover:bg-gray-100 transition-all duration-200">
           <div className="flex items-center">
-            <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center mr-3">
-              <svg className="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
+              <svg className="w-4 h-4 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
               </svg>
             </div>
             <div>
-              <p className="font-semibold text-sm text-gray-900">{t('settings.system.logDirectory')}</p>
-              <p className="text-xs text-gray-500 truncate max-w-[280px]" title={logDir}>{logDir || t('common.loading')}</p>
+              <p className="font-semibold text-sm text-gray-800">{t('settings.system.logDirectory')}</p>
+              <p className="text-xs text-brand/70 truncate max-w-[280px]" title={logDir}>{logDir || t('common.loading')}</p>
             </div>
           </div>
           <button
             onClick={handleOpenLogDir}
-            className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 border-0 rounded-lg text-xs font-medium text-gray-900 focus:ring-2 focus:ring-gray-900 cursor-pointer transition-colors"
+            className="px-3 py-1.5 bg-white/70 hover:bg-gray-200 border-0 rounded-lg text-xs font-medium text-gray-800 focus:ring-2 focus:ring-brand-mint cursor-pointer transition-colors"
           >
             {t('settings.system.openDirectory')}
           </button>
@@ -394,15 +436,15 @@ export default function SettingsSystem({ config, onSave }: SettingsSystemProps) 
       </div>
 
       {/* Info card */}
-      <div className="mt-6 p-4 bg-gray-100 border border-gray-200 rounded-xl">
+      <div className="mt-6 p-4 bg-white/70 border border-gray-1000 rounded-xl">
         <div className="flex items-start">
           <div className="flex-shrink-0">
-            <svg className="w-5 h-5 text-gray-500 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-5 h-5 text-brand/70 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
           </div>
           <div className="ml-3">
-            <p className="text-sm text-gray-700">
+            <p className="text-sm text-brand/80">
               {t('settings.system.autostartTip')}
             </p>
           </div>

@@ -20,6 +20,7 @@
       "shortcut": "场景配置",
       "prompt": "场景提示词",
       "system": "系统",
+      "activation": "激活",
       "llm": "LLM",
       "dictionary": "词典",
       "about": "关于"

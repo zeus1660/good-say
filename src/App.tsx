@@ -12,6 +12,7 @@ import ProviderPanel from './components/ProviderPanel';
 import FileTranscriptionPanel from './components/FileTranscriptionPanel';
 import { SettingsShortcut, SettingsSystem, SettingsPrompt, SettingsAbout, SettingsDictionary } from './components/settings';
 import AboutMenu from './components/AboutMenu';
+import BackgroundDecor from './components/BackgroundDecor';
 import { useToast } from './components/ui/Toast';
 import { loadConfig, saveConfig, loadConfigWithNotice, parseModelId } from './services/config';
 import { subscribeToDownloadProgress, subscribeToDownloadComplete, subscribeToDownloadError, subscribeToDownloadCancelled, type DownloadProgress } from './services/downloader';
@@ -20,6 +21,9 @@ import { useSceneShortcuts } from './hooks/useShortcut';
 import { useRecorder } from './hooks/useRecorder';
 import MemoryErrorDialog from './components/MemoryErrorDialog';
 import PermissionRestartDialog from './components/PermissionRestartDialog';
+import ActivationPage from './components/ActivationPage';
+import ConfirmModal from './components/ui/ConfirmModal';
+import { ensureDeviceId, getActivationState, saveActivationState, activateOnline, getTrialState, enterTrial, clearTrial, deactivate, type ActivationState } from './services/activation';
 import {
   recordPerformance,
   initPerformanceCache,
@@ -51,6 +55,9 @@ import { eventManager } from './services/eventManager';
 
 // 创建日志记录器
 const log = createLogger('App');
+
+// 试用模式最大语音输入次数（与 Rust 侧 TRIAL_MAX_USES 对齐）
+const TRIAL_MAX_USES = 8;
 
 // 辅助函数：获取场景名称（从 promptType 推导）
 const getSceneDisplayName = (scene: Scene | null, t: (key: string) => string, customPresets?: Record<string, string>): string => {
@@ -138,7 +145,7 @@ const navItems: NavItem[] = [
   { id: 'settings', labelKey: 'nav.settings', icon: <SettingsIcon /> },
 ];
 
-type SettingsTab = 'shortcut' | 'prompt' | 'system' | 'about';
+type SettingsTab = 'shortcut' | 'prompt' | 'system' | 'about' | 'activation';
 
 function App() {
   const { t, i18n } = useTranslation();
@@ -199,6 +206,16 @@ function App() {
 
   // Permission restart dialog state
   const [showPermissionRestartDialog, setShowPermissionRestartDialog] = useState(false);
+
+  // 激活流程门禁：checking=启动检查中 / locked=未激活（仅激活页可访问）/ ok=已激活（放行主界面）/ trial=试用中（8次语音配额）
+  const [activationPhase, setActivationPhase] = useState<'checking' | 'locked' | 'ok' | 'trial'>('checking');
+  // 是否因试用次数耗尽而进入激活页（顶部提示）
+  const [isQuotaExhausted, setIsQuotaExhausted] = useState(false);
+  // 注销激活确认弹窗
+  const [deactivateConfirmOpen, setDeactivateConfirmOpen] = useState(false);
+  // 试用剩余语音次数（展示用；强制计数在 Rust 层）
+  const [trialRemaining, setTrialRemaining] = useState(TRIAL_MAX_USES);
+  const [deviceId, setDeviceId] = useState('');
 
   // Check microphone permission - called after tutorial is complete or if tutorial was already completed
   const checkMicPermission = useCallback(async () => {
@@ -332,6 +349,117 @@ function App() {
     };
 
     checkSignature();
+  }, []);
+
+  // 激活门禁初始化：确保设备 ID 并读取本地激活态；已激活则静默续验（失败降级放行，保证离线可用）
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const id = await ensureDeviceId();
+        if (!alive) return;
+        setDeviceId(id);
+
+        const state = await getActivationState();
+        if (!alive) return;
+        if (state) {
+          setActivationPhase('ok');
+          // 启动静默在线续验一次；失败（含离线）时降级放行
+          activateOnline(state.code, state.email, state.device_id)
+            .then((res) => {
+              if (!res.ok) log.warn(`[Activation] 静默续验未通过: ${res.message}`);
+              else log.info('[Activation] 静默续验通过');
+            })
+            .catch((err) => log.warn(`[Activation] 静默续验失败（降级放行）: ${err}`));
+        } else {
+          // 未激活：读取试用态；已进入试用且未耗尽 → trial，否则 locked
+          try {
+            const trial = await getTrialState();
+            if (!alive) return;
+            if (trial.enabled && trial.used < TRIAL_MAX_USES) {
+              setTrialRemaining(TRIAL_MAX_USES - trial.used);
+              setActivationPhase('trial');
+            } else {
+              if (trial.enabled) setIsQuotaExhausted(true);
+              setActivationPhase('locked');
+            }
+          } catch (err) {
+            log.error(`[Activation] 试用状态读取失败，按未激活处理: ${err}`);
+            if (alive) setActivationPhase('locked');
+          }
+        }
+      } catch (err) {
+        log.error(`[Activation] 激活状态检查失败，按未激活处理: ${err}`);
+        if (alive) setActivationPhase('locked');
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // 激活成功回调：持久化本地激活态、清除试用标记并放行主界面
+  const handleActivated = useCallback(async (state: ActivationState) => {
+    try {
+      await saveActivationState(state);
+    } catch (err) {
+      log.error(`[Activation] 保存激活态失败: ${err}`);
+    }
+    // 激活成功后清除试用标记，恢复正常 ok 态
+    try {
+      await clearTrial();
+    } catch (err) {
+      log.warn(`[Activation] 清除试用标记失败: ${err}`);
+    }
+    setIsQuotaExhausted(false);
+    setTrialRemaining(TRIAL_MAX_USES);
+    setActivationPhase('ok');
+  }, []);
+
+  // 注销激活：清除本地激活态与试用标记，回到未激活（locked）门禁
+  const handleDeactivate = useCallback(async () => {
+    try {
+      await deactivate();
+    } catch (err) {
+      log.error(`[Activation] 注销激活失败: ${err}`);
+      return;
+    }
+    setIsQuotaExhausted(false);
+    setTrialRemaining(TRIAL_MAX_USES);
+    setActivationPhase('locked');
+  }, []);
+
+  // 进入试用模式：写入试用态并放行主界面（剩余 8 次语音输入；强制计数在 Rust 层）
+  const handleTrial = useCallback(async () => {
+    try {
+      const trial = await enterTrial();
+      setTrialRemaining(TRIAL_MAX_USES - trial.used);
+      setActivationPhase('trial');
+    } catch (err) {
+      log.error(`[Activation] 进入试用模式失败: ${err}`);
+    }
+  }, []);
+
+  // 试用门禁 ref（供语音快捷键回调读取最新状态，避免闭包旧值）
+  const activationPhaseRef = useRef<'checking' | 'locked' | 'ok' | 'trial'>('checking');
+  useEffect(() => {
+    activationPhaseRef.current = activationPhase;
+  }, [activationPhase]);
+
+  // 配额耗尽打断录音标记：true 时 onRecordingStopped 跳过转录流程
+  const interruptRecordingRef = useRef(false);
+
+  // 打开设置页激活入口：先刷新试用剩余次数，再切换到 activation tab
+  const handleOpenActivation = useCallback(async () => {
+    if (activationPhaseRef.current === 'trial') {
+      try {
+        const trial = await getTrialState();
+        setTrialRemaining(Math.max(0, TRIAL_MAX_USES - trial.used));
+      } catch (err) {
+        log.warn(`[Activation] 刷新试用剩余次数失败: ${err}`);
+      }
+    }
+    setSettingsTab('activation');
   }, []);
 
   // Keep a ref to the recorder for use in callbacks (avoids closure stale state)
@@ -844,6 +972,12 @@ function App() {
       log.debug('Recording actually started');
     },
     onRecordingStopped: async (audioData) => {
+      // 配额耗尽打断录音：立即停止但不进入转录流程
+      if (interruptRecordingRef.current) {
+        interruptRecordingRef.current = false;
+        log.warn('[HANDLE_SHORTCUT] Recording interrupted (trial quota exhausted), skipping transcription workflow');
+        return;
+      }
       log.debug(`onRecordingStopped callback triggered, audioData duration: ${audioData?.duration}`);
       // Recording stopped, now run the transcription workflow
       const scene = currentSceneRef.current;
@@ -1482,6 +1616,38 @@ function App() {
 
     log.info(`[HANDLE_SHORTCUT] currentRecorder.isRecording: ${currentRecorder.isRecording}`);
 
+    // 试用配额门禁：trial 态剩余 0 时点击语音立即打断并跳转激活页（强制计数与拦截在 Rust 层兜底）
+    if (activationPhaseRef.current === 'trial') {
+      try {
+        const trial = await getTrialState();
+        if (trial.enabled && trial.used >= TRIAL_MAX_USES) {
+          setTrialRemaining(0);
+          setIsQuotaExhausted(true);
+          // 若正在录音则立即打断（不触发转录流程）
+          if (currentRecorder.isRecording) {
+            log.info('[HANDLE_SHORTCUT] Trial quota exhausted, interrupting recording...');
+            interruptRecordingRef.current = true;
+            try {
+              await currentRecorder.stop();
+              log.info('[HANDLE_SHORTCUT] Recording interrupted successfully');
+            } catch (error) {
+              log.error(`[HANDLE_SHORTCUT] stop() during interruption failed: ${error}`);
+            }
+          }
+          setActivationPhase('locked');
+          showToast({
+            type: 'error',
+            title: '试用次数已用完，请激活后继续使用',
+          });
+          isProcessingShortcutRef.current = false;
+          return;
+        }
+        setTrialRemaining(Math.max(0, TRIAL_MAX_USES - trial.used));
+      } catch (err) {
+        log.warn(`[Activation] 试用配额检查失败，交由 Rust 层兜底: ${err}`);
+      }
+    }
+
     // Toggle recording: if not recording, start; if recording, stop
     if (currentRecorder.isRecording) {
       log.info('[HANDLE_SHORTCUT] Stopping recording with optimistic UI...');
@@ -1543,6 +1709,23 @@ function App() {
         // 录音失败，隐藏面板
         log.error('Failed to start recording');
         hideFloatPanelStatus('recording-start-failed');
+        // Rust 层兜底拒绝（check_and_consume_trial 返回配额耗尽错误）时，前端同样跳转激活页
+        if (activationPhaseRef.current === 'trial') {
+          try {
+            const trial = await getTrialState();
+            if (trial.enabled && trial.used >= TRIAL_MAX_USES) {
+              setTrialRemaining(0);
+              setIsQuotaExhausted(true);
+              setActivationPhase('locked');
+              showToast({
+                type: 'error',
+                title: '试用次数已用完，请激活后继续使用',
+              });
+            }
+          } catch (trialErr) {
+            log.warn(`[Activation] 兜底错误跳转检查失败: ${trialErr}`);
+          }
+        }
       }
     }
 
@@ -1636,18 +1819,44 @@ function App() {
     await saveConfig(newConfig);
   }, [config]);
 
+  // 激活门禁：检查中显示深绿启动页；未激活仅渲染激活页（主界面不可访问）
+  if (activationPhase === 'checking') {
+    return (
+      <div className="h-screen flex flex-col items-center justify-center bg-gradient-to-br from-brand via-brand-deep to-brand select-none">
+        <div className="w-12 h-12 rounded-xl bg-white/80 flex items-center justify-center mb-4">
+          <span className="text-brand-deep text-xl font-bold">G</span>
+        </div>
+        <span className="text-gray-800 text-sm tracking-wide">{brand.appName}</span>
+        <span className="mt-4 text-gray-800/60 text-xs">正在检查激活状态…</span>
+      </div>
+    );
+  }
+
+  if (activationPhase === 'locked') {
+    return (
+      <ActivationPage
+        deviceId={deviceId}
+        appName={brand.appName}
+        onActivated={handleActivated}
+        onTrial={handleTrial}
+        isQuotaExhausted={isQuotaExhausted}
+      />
+    );
+  }
+
   if (loading) {
     return (
-      <div className="h-screen flex overflow-hidden bg-[#F5F5F7] rounded-xl border border-gray-400">
+      <div className="h-screen relative flex overflow-hidden bg-brand-milk rounded-xl border border-brand-line/60">
+        <BackgroundDecor />
         {/* 左侧 */}
-        <div className="flex flex-col w-[240px] bg-[#F5F5F7]">
+        <div className="relative z-10 flex flex-col w-[240px] bg-brand-mint-soft/20 backdrop-blur-sm border-r border-white/50 shadow-lg">
           {/* Logo + 标题 */}
           <div
             className="h-9 flex items-center px-5 select-none pt-3.5"
             data-tauri-drag-region
           >
             <LogoIcon className="w-5 h-5" />
-            <span className="text-sm text-gray-700 font-medium ml-2">{brand.appName}</span>
+            <span className="text-sm text-brand/80 font-medium ml-2">{brand.appName}</span>
           </div>
 
           {/* Logo（重复显示） */}
@@ -1655,20 +1864,20 @@ function App() {
             <div className="mr-2.5">
               <LogoIcon />
             </div>
-            <span className="font-semibold text-gray-900">{brand.appName}</span>
+            <span className="font-semibold text-brand-deep">{brand.appName}</span>
           </div>
         </div>
 
         {/* 右侧 - 白色卡片 */}
-        <div className="flex-1 flex flex-col bg-white rounded-tl-2xl rounded-tr-xl rounded-bl-2xl rounded-br-xl">
+        <div className="relative z-10 flex-1 flex flex-col bg-brand-mint-soft/15 backdrop-blur-sm border border-white/50 shadow-lg rounded-tl-2xl rounded-tr-xl rounded-bl-2xl rounded-br-xl">
           {/* 顶部 - 空白 */}
           <div className="h-9 select-none" data-tauri-drag-region />
 
           {/* Loading 内容 */}
           <main className="flex-1 flex items-center justify-center">
             <div className="flex items-center space-x-3">
-              <div className="w-5 h-5 border-2 border-amber-500 border-t-transparent rounded-full animate-spin"></div>
-              <p className="text-gray-500">{t('app.loading')}</p>
+              <div className="w-5 h-5 border-2 border-brand-mint border-t-transparent rounded-full animate-spin"></div>
+              <p className="text-brand/70">{t('app.loading')}</p>
             </div>
           </main>
         </div>
@@ -1709,11 +1918,11 @@ function App() {
             onClick={() => setActiveNav(item.id)}
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 ${
               activeNav === item.id
-                ? 'bg-gray-200 text-gray-900'
-                : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+                ? 'bg-brand-mint/20 text-gray-800'
+                : 'text-brand/70 hover:bg-gray-100 hover:text-brand'
             }`}
           >
-            <span className={activeNav === item.id ? 'text-gray-900' : 'text-gray-500'}>
+            <span className={activeNav === item.id ? 'text-gray-800' : 'text-brand/60'}>
               {item.icon}
             </span>
             {t(item.labelKey)}
@@ -1730,26 +1939,36 @@ function App() {
 
   // Render settings tabs
   const renderSettingsTabs = () => {
-    const tabs: { id: SettingsTab; labelKey: string }[] = [
+    const tabs: { id: SettingsTab; labelKey: string; icon?: React.ReactNode }[] = [
       { id: 'shortcut', labelKey: 'settings.tabs.shortcut' },
       { id: 'prompt', labelKey: 'settings.tabs.prompt' },
       { id: 'system', labelKey: 'settings.tabs.system' },
+      {
+        id: 'activation',
+        labelKey: 'settings.tabs.activation',
+        icon: (
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4v-3l4.586-4.586A6 6 0 1119 9z" />
+          </svg>
+        ),
+      },
       { id: 'about', labelKey: 'settings.tabs.about' },
     ];
 
     return (
       <div className="flex justify-center mb-4">
-        <div className="inline-flex bg-gray-100/80 p-1 rounded-xl">
+        <div className="inline-flex bg-white/70 p-1 rounded-xl">
           {tabs.map((tab) => (
             <button
               key={tab.id}
               onClick={() => setSettingsTab(tab.id)}
-              className={`px-5 py-2 text-sm font-semibold rounded-lg transition-all duration-200 ${
+              className={`px-5 py-2 text-sm font-semibold rounded-lg transition-all duration-200 inline-flex items-center gap-1.5 ${
                 settingsTab === tab.id
-                  ? 'bg-white text-gray-900 shadow-sm'
-                  : 'text-gray-600 hover:text-gray-900'
+                  ? 'bg-brand-mint-soft text-brand-deep shadow-sm'
+                  : 'text-brand/70 hover:text-brand'
               }`}
             >
+              {tab.icon}
               {t(tab.labelKey)}
             </button>
           ))}
@@ -1759,16 +1978,17 @@ function App() {
   };
 
   return (
-    <div className="h-screen flex overflow-hidden bg-[#F5F5F7] rounded-xl border border-gray-400">
+    <div className="h-screen relative flex overflow-hidden bg-brand-milk rounded-xl border border-brand-line/60">
+      <BackgroundDecor />
       {/* 左侧 - Logo + 标题 + 导航 */}
-      <div className="flex flex-col w-[240px] bg-[#F5F5F7]">
+      <div className="relative z-10 flex flex-col w-[240px] bg-brand-mint-soft/20 backdrop-blur-sm border-r border-white/50 shadow-lg">
         {/* 顶部 - Logo + 标题（可拖动） */}
         <div
           className="h-9 flex items-center px-5 select-none pt-3.5"
           data-tauri-drag-region
         >
           <LogoIcon className="w-5 h-5" />
-          <span className="text-sm text-gray-700 font-medium ml-2">{brand.appName}</span>
+          <span className="text-sm text-brand/80 font-medium ml-2">{brand.appName}</span>
           {/* Update indicator */}
           {hasUpdate && (
             <button
@@ -1789,7 +2009,7 @@ function App() {
       </div>
 
       {/* 右侧 - 完整的白色卡片 */}
-      <div className="flex-1 flex flex-col bg-white rounded-tl-2xl rounded-tr-xl rounded-bl-2xl rounded-br-xl">
+      <div className="relative z-10 flex-1 flex flex-col bg-brand-mint-soft/15 backdrop-blur-sm border border-white/50 shadow-lg rounded-tl-2xl rounded-tr-xl rounded-bl-2xl rounded-br-xl">
         {/* 顶部 - 窗口控制按钮（可拖动） */}
         <div
           className="h-9 flex items-center justify-end select-none pt-3.5"
@@ -1801,7 +2021,7 @@ function App() {
               onClick={handleMinimize}
               className="w-8 h-8 flex items-center justify-center hover:bg-gray-100 rounded-lg transition-colors"
             >
-              <svg className="w-3.5 h-3.5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-3.5 h-3.5 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 12H4" />
               </svg>
             </button>
@@ -1809,7 +2029,7 @@ function App() {
               onClick={handleMaximize}
               className="w-8 h-8 flex items-center justify-center hover:bg-gray-100 rounded-lg transition-colors"
             >
-              <svg className="w-3.5 h-3.5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-3.5 h-3.5 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
               </svg>
             </button>
@@ -1817,7 +2037,7 @@ function App() {
               onClick={handleClose}
               className="w-8 h-8 flex items-center justify-center hover:bg-gray-100 rounded-lg transition-colors"
             >
-              <svg className="w-3.5 h-3.5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-3.5 h-3.5 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>
@@ -1874,7 +2094,59 @@ function App() {
                   setConfig(mergedConfig);
                   await saveConfig(mergedConfig);
                 }}
+                activationStatus={{
+                  phase: activationPhase === 'ok' ? 'ok' : activationPhase === 'trial' ? 'trial' : 'locked',
+                  remaining: trialRemaining,
+                }}
+                onOpenActivation={handleOpenActivation}
               />
+            )}
+            {activeNav === 'settings' && settingsTab === 'activation' && (
+              <div className="flex flex-col items-center">
+                {activationPhase === 'ok' ? (
+                  <div className="w-[420px] max-w-[92vw] bg-white/60 backdrop-blur-xl border border-gray-200 rounded-2xl shadow-xl p-10 text-center">
+                    <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-brand to-brand-deep flex items-center justify-center mb-4 mx-auto">
+                      <span className="text-brand-deep text-xl font-bold">G</span>
+                    </div>
+                    <h2 className="text-lg font-semibold text-brand">已激活</h2>
+                    <p className="mt-2 text-sm text-brand/80">当前设备已通过激活码激活，可正常使用全部功能。</p>
+                    <p className="mt-4 text-xs text-brand/60">设备 ID：{deviceId}</p>
+                    <button
+                      type="button"
+                      onClick={() => setDeactivateConfirmOpen(true)}
+                      className="mt-6 px-4 py-2 rounded-lg border border-gray-200 text-brand/90 hover:bg-gray-100 hover:text-brand text-sm font-medium transition-colors"
+                    >
+                      注销激活
+                    </button>
+                  </div>
+                ) : (
+                  <ActivationPage
+                    deviceId={deviceId}
+                    appName={brand.appName}
+                    onActivated={handleActivated}
+                    onTrial={activationPhase === 'trial' ? undefined : handleTrial}
+                    isQuotaExhausted={isQuotaExhausted}
+                    trialNotice={
+                      activationPhase === 'trial'
+                        ? `当前处于试用模式，剩余 ${trialRemaining} 次语音输入，激活后不限次数。`
+                        : undefined
+                    }
+                    embedded
+                  />
+                )}
+                <ConfirmModal
+                  isOpen={deactivateConfirmOpen}
+                  title="注销激活"
+                  message="确定要注销激活吗？注销后需重新输入激活码激活"
+                  confirmText="注销"
+                  cancelText="取消"
+                  onConfirm={async () => {
+                    setDeactivateConfirmOpen(false);
+                    await handleDeactivate();
+                  }}
+                  onCancel={() => setDeactivateConfirmOpen(false)}
+                />
+              </div>
             )}
             {activeNav === 'settings' && settingsTab === 'about' && (
               <SettingsAbout
@@ -1967,9 +2239,9 @@ function App() {
       {/* Model download confirmation dialog */}
       {showModelDialog && (
         <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl shadow-xl p-6 w-[360px]">
-            <h3 className="text-base font-semibold text-gray-900 mb-2">{t('dialog.modelNotDownloaded')}</h3>
-            <p className="text-sm text-gray-600 mb-6">
+          <div className="bg-brand-mint-soft/80 backdrop-blur-xl rounded-2xl shadow-xl p-6 w-[360px] border border-brand-line/60">
+            <h3 className="text-base font-semibold text-gray-800 mb-2">{t('dialog.modelNotDownloaded')}</h3>
+            <p className="text-sm text-brand/80 mb-6">
               {t('dialog.modelNotDownloadedDesc', { name: pendingModelName })}
             </p>
             <div className="flex gap-3">
@@ -1979,7 +2251,7 @@ function App() {
                   setPendingModelId(null);
                   setPendingModelName('');
                 }}
-                className="flex-1 px-4 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors"
+                className="flex-1 px-4 py-2.5 text-sm font-medium text-brand bg-white/70 hover:bg-gray-200 rounded-lg transition-colors"
               >
                 {t('dialog.cancel')}
               </button>
@@ -1992,7 +2264,7 @@ function App() {
                   setPendingModelName('');
                   setActiveNav('models');
                 }}
-                className="flex-1 px-4 py-2.5 text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 rounded-lg transition-colors"
+                className="flex-1 px-4 py-2.5 text-sm font-medium text-brand-deep bg-brand-mint-soft hover:bg-brand-mint/70 rounded-lg transition-colors"
               >
                 {t('dialog.goToDownload')}
               </button>

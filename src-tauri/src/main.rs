@@ -34,6 +34,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow
 use audio::AudioCapture;
 
 // Re-declare modules in binary crate
+mod activation;
 mod audio;
 mod backends;
 mod catalog;
@@ -1467,6 +1468,9 @@ async fn start_vad_recording(app: AppHandle, scene_id: String) -> Result<(), Str
     let start_time = std::time::Instant::now();
     info!("[TIMING] [Main] start_vad_recording 命令入口 - at: {}ms (from start: 0ms)", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
 
+    // 试用模式强制兜底：试用中且已用满 8 次 → 拒绝录音；未超限则 used+1 并持久化（计数唯一落在 Rust 层）
+    activation::check_and_consume_trial().map_err(|e| e.to_string())?;
+
     // Get VAD model path from Application directory
     let vad_model_path = resolve_resource_path("resources/models/silero_vad_v6.2.1_16k.onnx")?;
     info!("[TIMING] [Main] 获取 VAD 模型路径后 - elapsed: {}ms", start_time.elapsed().as_millis());
@@ -2226,6 +2230,18 @@ fn main() {
             check_signature_changed,
             load_config,
             save_config,
+            // 激活流程命令
+            activation::ensure_device_id,
+            activation::get_activation_state,
+            activation::save_activation_state,
+            activation::clear_activation_state,
+            activation::activate_online,
+            // 试用模式命令
+            activation::get_trial_state,
+            activation::enter_trial,
+            activation::consume_trial_quota,
+            activation::clear_trial,
+            activation::deactivate,
             get_model_storage_path,
             config_exists,
             show_window,

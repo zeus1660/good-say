@@ -6,7 +6,7 @@ import type { UnlistenFn } from '@tauri-apps/api/event';
 import { getAudioDuration } from '../services/fileTranscription';
 
 const FileIcon = () => (
-  <svg className="w-12 h-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+  <svg className="w-12 h-12 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
   </svg>
 );
@@ -133,10 +133,10 @@ export default function FileUploadArea({
 
   return (
     <div
-      className={`relative border bg-gray-100 rounded-2xl p-12 text-center transition-all duration-200 shadow-sm min-h-[280px] flex items-center justify-center ${
+      className={`relative border bg-white/70 backdrop-blur-xl rounded-2xl p-12 text-center transition-all duration-200 shadow-sm min-h-[280px] flex items-center justify-center ${
         isDragging
-          ? 'border-gray-400 bg-gray-200 shadow-lg'
-          : 'border-gray-200 hover:border-gray-300 hover:shadow-lg'
+          ? 'border-brand-mint bg-brand-mint/20 shadow-lg'
+          : 'border-gray-200 hover:border-brand-mint/60 hover:shadow-lg'
       } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
       onClick={selectedFile ? undefined : handleSelectFile}
     >
@@ -144,7 +144,7 @@ export default function FileUploadArea({
         {/* Icon - 固定高度区域 */}
         <div className="h-12 flex items-center justify-center">
           {selectedFile ? (
-            <svg className="w-12 h-12 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-12 h-12 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
           ) : (
@@ -154,7 +154,7 @@ export default function FileUploadArea({
 
         {/* 标题/文件名 - 固定高度区域 */}
         <div className="mt-4 h-6 flex items-center justify-center">
-          <p className="text-base font-medium text-gray-900">
+          <p className="text-base font-medium text-brand">
             {selectedFile ? selectedFile.name : t('file.dropzone.title')}
           </p>
         </div>
@@ -163,29 +163,29 @@ export default function FileUploadArea({
         <div className="mt-2 h-5 flex items-center justify-center gap-2">
           {selectedFile ? (
             <>
-              <span className="text-sm text-gray-500">{formatFileSize(selectedFile.size)}</span>
+              <span className="text-sm text-brand/70">{formatFileSize(selectedFile.size)}</span>
               {selectedFile.duration !== undefined && selectedFile.duration > 0 && (
                 <>
-                  <span className="text-gray-300">·</span>
-                  <span className="text-sm text-gray-500">{formatDuration(selectedFile.duration)}</span>
+                  <span className="text-brand/40">·</span>
+                  <span className="text-sm text-brand/70">{formatDuration(selectedFile.duration)}</span>
                 </>
               )}
             </>
           ) : (
-            <p className="text-sm text-gray-500">{t('file.dropzone.or')}</p>
+            <p className="text-sm text-brand/70">{t('file.dropzone.or')}</p>
           )}
         </div>
 
         {/* 路径/空占位 - 固定高度区域，始终保持高度 */}
         <div className="mt-1 h-4 flex items-center justify-center max-w-full">
-          <p className="text-xs text-gray-400 truncate">
+          <p className="text-xs text-brand/60 truncate">
             {selectedFile ? selectedFile.path : ' '}
           </p>
         </div>
 
         {/* 按钮 */}
         <button
-          className="mt-4 px-4 py-2 text-sm font-medium text-white bg-gray-900 rounded-lg hover:bg-gray-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="mt-4 px-4 py-2 text-sm font-medium text-brand-deep bg-brand-mint-soft rounded-lg hover:bg-brand-mint/70 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           onClick={(e) => {
             e.stopPropagation();
             if (selectedFile && onStartTranscription) {

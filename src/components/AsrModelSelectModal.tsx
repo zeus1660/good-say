@@ -101,16 +101,16 @@ function AsrModelSelectModal({
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl p-6 w-[720px] h-[85vh] overflow-hidden shadow-2xl animate-fade-in flex flex-col"
+        className="bg-brand-mint-soft/80 backdrop-blur-xl rounded-2xl p-6 w-[720px] h-[85vh] overflow-hidden shadow-2xl animate-fade-in flex flex-col border border-brand-line/60"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4 flex-shrink-0">
-          <h4 className="font-semibold text-gray-900 text-lg">{t('sceneList.voiceModelConfig')}</h4>
+          <h4 className="font-semibold text-brand-deep text-lg">{t('sceneList.voiceModelConfig')}</h4>
           <button
             onClick={onClose}
             className="p-1 hover:bg-gray-100 rounded-lg transition-colors"
           >
-            <svg className="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-5 h-5 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
@@ -132,8 +132,8 @@ function AsrModelSelectModal({
         </div>
         {/* 精度选择提示 */}
         <div className="flex-shrink-0 pt-3 mt-3 border-t border-gray-100">
-          <h5 className="text-xs font-medium text-gray-700 mb-1">{t('sceneList.precisionTipTitle')}</h5>
-          <p className="text-xs text-gray-500 leading-relaxed">{t('sceneList.precisionTipDesc')}</p>
+          <h5 className="text-xs font-medium text-brand/80 mb-1">{t('sceneList.precisionTipTitle')}</h5>
+          <p className="text-xs text-brand/70 leading-relaxed">{t('sceneList.precisionTipDesc')}</p>
         </div>
       </div>
     </div>

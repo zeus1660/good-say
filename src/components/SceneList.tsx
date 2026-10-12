@@ -518,17 +518,17 @@ export default function SceneList({
   const renderSceneList = () => (
     <div className="scene-list">
       <div className="flex items-center justify-between mb-6">
-        <h2 className="text-base font-semibold text-gray-900">{t('sceneList.title')}</h2>
+        <h2 className="text-base font-semibold text-gray-800">{t('sceneList.title')}</h2>
         <button
           onClick={handleAdd}
-          className="px-4 py-2 text-sm font-medium text-white bg-gray-700 hover:bg-gray-800 rounded-lg transition-all duration-200 active:scale-95"
+          className="px-4 py-2 text-sm font-medium text-brand-deep bg-brand-mint-soft hover:bg-brand-mint/70 rounded-lg transition-all duration-200 active:scale-95"
         >
           {t('sceneList.addScene')}
         </button>
       </div>
 
       {localScenes.length === 0 ? (
-        <div className="text-center py-12 text-gray-400 bg-gray-50 rounded-xl border border-gray-100">
+        <div className="text-center py-12 text-brand/60 bg-white/60 backdrop-blur-xl rounded-xl border border-gray-100">
           <div className="text-4xl mb-3">🎤</div>
           <p>{t('sceneList.noScenes')}</p>
           <p className="text-sm mt-1">{t('sceneList.noScenesHint')}</p>
@@ -559,7 +559,7 @@ export default function SceneList({
             return (
               <div
                 key={scene.id}
-                className={`relative flex items-center justify-between p-3 rounded-xl border transition-all duration-200 bg-white border-gray-100 ${isListening ? 'ring-2 ring-amber-400 ring-offset-2' : ''}`}
+                className={`relative flex items-center justify-between p-3 rounded-xl border transition-all duration-200 bg-white/60 backdrop-blur-xl border-gray-100 ${isListening ? 'ring-2 ring-amber-400 ring-offset-2' : ''}`}
               >
                 {/* Scene Info */}
                 <div className="flex-1 flex items-center gap-4">
@@ -568,10 +568,10 @@ export default function SceneList({
                     onClick={() => !isListening && !isShortcutDisabled && handleShortcutClick(scene)}
                     className={`flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-mono transition-all duration-200 min-w-[72px] justify-center ${
                       isListening
-                        ? 'bg-amber-100 text-amber-700 animate-pulse'
+                        ? 'bg-brand-mint/20 text-brand-mint animate-pulse'
                         : isShortcutDisabled
-                        ? 'bg-gray-50 text-gray-400 cursor-not-allowed'
-                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                        ? 'bg-white/60 backdrop-blur-xl text-brand/60 cursor-not-allowed'
+                        : 'bg-white/70 text-brand hover:bg-gray-200'
                     }`}
                     title={isListening ? t('home.pressAnyKey') : isShortcutDisabled ? t('sceneList.cannotChangeWhileRecording') : t('sceneList.clickToChangeShortcut')}
                   >
@@ -598,12 +598,12 @@ export default function SceneList({
 
                   {/* Scene Name + Description */}
                   <div className="flex-1">
-                    <div className="font-medium text-sm text-gray-900">
+                    <div className="font-medium text-sm text-gray-800">
                       {getSceneNameFromPromptType(scene.promptType, scene.customPrompt, t, customPresets) || t('sceneList.selectPrompt')}
                     </div>
                     {/* 提示词描述 */}
                     {scene.promptType && ['lightPolish', 'translate', 'professionalPolish', 'meetingSecretary'].includes(scene.promptType) && (
-                      <p className="text-xs text-gray-500 mt-0.5">
+                      <p className="text-xs text-brand/70 mt-0.5">
                         {t(`llmConfig.promptTypeDescs.${scene.promptType}`)}
                       </p>
                     )}
@@ -613,7 +613,7 @@ export default function SceneList({
                   {index > 0 && (
                     <button
                       onClick={() => handleMoveUp(index)}
-                      className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-all duration-200"
+                      className="p-1.5 text-brand/60 hover:text-brand hover:bg-gray-100 rounded-lg transition-all duration-200"
                       title={t('sceneList.moveUp')}
                     >
                       <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -625,7 +625,7 @@ export default function SceneList({
                   {/* Edit Button */}
                   <button
                     onClick={() => handleEditName(scene)}
-                    className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-all duration-200"
+                    className="p-1.5 text-brand/60 hover:text-brand hover:bg-gray-100 rounded-lg transition-all duration-200"
                     title={t('sceneList.clickToEdit')}
                   >
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -638,7 +638,7 @@ export default function SceneList({
                 <div className="flex items-center">
                   <button
                     onClick={() => handleDelete(scene.id)}
-                    className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all duration-200"
+                    className="p-1.5 text-brand/60 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-all duration-200"
                     title={t('sceneList.deleteScene')}
                   >
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -653,15 +653,15 @@ export default function SceneList({
       )}
 
       {/* Hint text */}
-      <div className="mt-6 p-4 bg-gray-100 border border-gray-200 rounded-xl">
+      <div className="mt-6 p-4 bg-white/70 border border-gray-1000 rounded-xl">
         <div className="flex items-center">
           <div className="flex-shrink-0">
-            <svg className="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-5 h-5 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
           </div>
           <div className="ml-3">
-            <p className="text-sm text-gray-700">
+            <p className="text-sm text-brand/80">
               {t('sceneList.hint')}
             </p>
           </div>

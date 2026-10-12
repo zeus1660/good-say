@@ -235,17 +235,17 @@ export default function ProviderConfigModal({
 
       {/* Modal */}
       <div className="flex min-h-full items-center justify-center p-4">
-        <div className="relative w-full max-w-md bg-white rounded-2xl shadow-xl overflow-hidden">
+        <div className="relative w-full max-w-md bg-brand-mint-soft/80 backdrop-blur-xl border border-brand-line/60 rounded-2xl shadow-xl overflow-hidden">
           {/* Header */}
           <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
             <div>
-              <h3 className="text-base font-semibold text-gray-900">
+              <h3 className="text-base font-semibold text-gray-800">
                 {t('provider.configureApi', { name: meta.label })}
               </h3>
             </div>
             <button
               onClick={onClose}
-              className="p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+              className="p-1 text-brand/60 hover:text-brand hover:bg-gray-100 rounded-lg transition-colors"
             >
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -258,7 +258,7 @@ export default function ProviderConfigModal({
             {/* API Key */}
             {(meta.requiresApiKey || meta.id === 'custom') && (
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label className="block text-sm font-medium text-brand/90 mb-1">
                   {t('provider.apiKey')}
                 </label>
                 <input
@@ -266,7 +266,7 @@ export default function ProviderConfigModal({
                   value={apiKey}
                   onChange={(e) => handleApiKeyChange(e.target.value)}
                   placeholder={t('provider.apiKeyPlaceholder')}
-                  className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-gray-500 focus:border-transparent"
+                  className="w-full px-3 py-2 bg-white/70 border border-gray-1000 rounded-lg text-sm text-brand placeholder:text-brand/50 focus:ring-2 focus:ring-brand-mint focus:border-transparent"
                 />
                 {apiKeyError && (
                   <p className="mt-1 text-xs text-red-500">{apiKeyError}</p>
@@ -277,27 +277,27 @@ export default function ProviderConfigModal({
             {/* Loading state for auto-connect */}
             {(testing || autoConnecting) && !testResult && (
               <div className="flex flex-col items-center justify-center py-8 space-y-3">
-                <div className="w-10 h-10 border-4 border-gray-200 border-t-gray-600 rounded-full animate-spin"></div>
-                <p className="text-sm text-gray-600">{t('provider.connectingToOllama')}</p>
+                <div className="w-10 h-10 border-4 border-gray-1000 border-t-brand-mint rounded-full animate-spin"></div>
+                <p className="text-sm text-brand/70">{t('provider.connectingToOllama')}</p>
               </div>
             )}
 
             {/* Empty state / Connection error for Ollama */}
             {isOllama && testResult === 'error' && !testing && !autoConnecting && (
               <div className="flex flex-col items-center justify-center py-6 space-y-4">
-                <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center">
-                  <svg className="w-6 h-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <div className="w-12 h-12 rounded-full bg-white/70 flex items-center justify-center">
+                  <svg className="w-6 h-6 text-brand/60" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                   </svg>
                 </div>
                 <div className="text-center space-y-2">
-                  <p className="text-sm font-medium text-gray-700">{t('provider.cannotConnectOllama')}</p>
-                  <p className="text-xs text-gray-500">{t('provider.ensureOllamaRunning')}</p>
-                  <p className="text-xs text-gray-400">{meta.baseUrl}</p>
+                  <p className="text-sm font-medium text-brand/90">{t('provider.cannotConnectOllama')}</p>
+                  <p className="text-xs text-brand/70">{t('provider.ensureOllamaRunning')}</p>
+                  <p className="text-xs text-brand/60">{meta.baseUrl}</p>
                 </div>
                 <button
                   onClick={handleConnect}
-                  className="px-4 py-2 bg-gray-900 text-white text-sm font-medium rounded-lg hover:bg-gray-800 transition-colors"
+                  className="px-4 py-2 bg-brand-mint-soft text-brand-deep text-sm font-medium rounded-lg hover:bg-brand-mint/70 transition-colors"
                 >
                   {t('provider.retryConnect')}
                 </button>
@@ -308,7 +308,7 @@ export default function ProviderConfigModal({
             {testResult === 'success' && (
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-sm font-medium text-gray-700">
+                  <label className="block text-sm font-medium text-brand/90">
                     {t('provider.selectModel')}
                   </label>
                   {/* 已配置时显示刷新按钮 */}
@@ -316,7 +316,7 @@ export default function ProviderConfigModal({
                     <button
                       onClick={handleRefreshModels}
                       disabled={testing}
-                      className="text-xs text-gray-500 hover:text-gray-700 flex items-center gap-1"
+                      className="text-xs text-brand/70 hover:text-brand flex items-center gap-1"
                     >
                       <svg className={`w-3.5 h-3.5 ${testing ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -329,7 +329,7 @@ export default function ProviderConfigModal({
                   <select
                     value={selectedModel}
                     onChange={(e) => setSelectedModel(e.target.value)}
-                    className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-gray-500 focus:border-transparent"
+                    className="w-full px-3 py-2 bg-white/70 border border-gray-1000 rounded-lg text-sm text-brand placeholder:text-brand/50 focus:ring-2 focus:ring-brand-mint focus:border-transparent"
                   >
                     {availableModels.map((model) => (
                       <option key={model} value={model}>
@@ -338,7 +338,7 @@ export default function ProviderConfigModal({
                     ))}
                   </select>
                 ) : (
-                  <div className="text-sm text-gray-500 py-2">
+                  <div className="text-sm text-brand/70 py-2">
                     {testing ? t('common.loading') : t('provider.noModelsFound')}
                   </div>
                 )}
@@ -354,14 +354,14 @@ export default function ProviderConfigModal({
                   className="flex items-center gap-2 w-full text-left"
                 >
                   <svg
-                    className={`w-4 h-4 text-gray-500 transition-transform ${advancedExpanded ? 'rotate-90' : ''}`}
+                    className={`w-4 h-4 text-brand/60 transition-transform ${advancedExpanded ? 'rotate-90' : ''}`}
                     fill="none"
                     stroke="currentColor"
                     viewBox="0 0 24 24"
                   >
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                   </svg>
-                  <h4 className="text-sm font-medium text-gray-700">
+                  <h4 className="text-sm font-medium text-brand/90">
                     {t('provider.advancedSettings')}
                   </h4>
                 </button>
@@ -371,13 +371,13 @@ export default function ProviderConfigModal({
                   <div className="space-y-4 mt-4">
                     {/* Keep Alive 配置 */}
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                      <label className="block text-sm font-medium text-brand/90 mb-1">
                         {t('provider.keepAlive')}
                       </label>
                       <select
                         value={keepAlive}
                         onChange={(e) => setKeepAlive(e.target.value)}
-                        className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-gray-500"
+                        className="w-full px-3 py-2 bg-white/70 border border-gray-1000 rounded-lg text-sm text-brand focus:ring-2 focus:ring-brand-mint"
                       >
                         <option value="0">{t('provider.keepAliveOptions.immediate')}</option>
                         <option value="2m">{t('provider.keepAliveOptions.short')}</option>
@@ -385,14 +385,14 @@ export default function ProviderConfigModal({
                         <option value="10m">{t('provider.keepAliveOptions.long')}</option>
                         <option value="-1">{t('provider.keepAliveOptions.always')}</option>
                       </select>
-                      <p className="mt-1 text-xs text-gray-500">
+                      <p className="mt-1 text-xs text-brand/70">
                         {t('provider.keepAliveDescription')}
                       </p>
                     </div>
 
                     {/* Context Limit 配置 */}
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                      <label className="block text-sm font-medium text-brand/90 mb-1">
                         {t('provider.contextLimit')}
                       </label>
                       <input
@@ -400,9 +400,9 @@ export default function ProviderConfigModal({
                         value={contextLimit}
                         onChange={(e) => setContextLimit(e.target.value)}
                         placeholder="4096"
-                        className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-gray-500"
+                        className="w-full px-3 py-2 bg-white/70 border border-gray-1000 rounded-lg text-sm text-brand focus:ring-2 focus:ring-brand-mint"
                       />
-                      <p className="mt-1 text-xs text-gray-500">
+                      <p className="mt-1 text-xs text-brand/70">
                         {t('provider.contextLimitDescription')}
                       </p>
                     </div>
@@ -423,10 +423,10 @@ export default function ProviderConfigModal({
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-gray-100 bg-gray-50">
+          <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-gray-100 bg-white/60 backdrop-blur-xl">
             <button
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-gray-700 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
+              className="px-4 py-2 text-sm font-medium text-brand/80 hover:text-brand hover:bg-gray-100 rounded-lg transition-colors"
             >
               {t('common.cancel')}
             </button>
@@ -436,7 +436,7 @@ export default function ProviderConfigModal({
               <button
                 onClick={handleConnect}
                 disabled={testing || (meta.requiresApiKey && !apiKey.trim())}
-                className="px-4 py-2 bg-gray-900 text-white text-sm font-medium rounded-lg hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="px-4 py-2 bg-brand-mint-soft text-brand-deep text-sm font-medium rounded-lg hover:bg-brand-mint/70 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {testing ? t('provider.connecting') : t('provider.connect')}
               </button>
@@ -446,7 +446,7 @@ export default function ProviderConfigModal({
               <button
                 onClick={handleSave}
                 disabled={saving || !selectedModel}
-                className="px-4 py-2 bg-gray-900 text-white text-sm font-medium rounded-lg hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="px-4 py-2 bg-brand-mint-soft text-brand-deep text-sm font-medium rounded-lg hover:bg-brand-mint/70 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {saving ? t('common.saving') : t('common.save')}
               </button>
@@ -456,7 +456,7 @@ export default function ProviderConfigModal({
               <button
                 onClick={handleSave}
                 disabled={saving || !selectedModel}
-                className="px-4 py-2 bg-gray-900 text-white text-sm font-medium rounded-lg hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="px-4 py-2 bg-brand-mint-soft text-brand-deep text-sm font-medium rounded-lg hover:bg-brand-mint/70 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {saving ? t('common.saving') : t('common.save')}
               </button>

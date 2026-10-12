@@ -958,33 +958,33 @@ export default function HomePanelV2({
     <div className="min-h-[400px] flex flex-col">
       {/* 头部区域：品牌 + 模型状态 */}
       <header className="mb-2">
-        <h1 className="text-xl font-semibold tracking-tight text-gray-900">妙话·GoodSay</h1>
-        <p className="text-sm text-gray-600 mt-1">{t('app.tagline')}</p>
+        <h1 className="text-xl font-semibold tracking-tight text-brand-deep">妙话·GoodSay</h1>
+        <p className="text-sm text-brand/80 mt-1">{t('app.tagline')}</p>
 
         {/* 模型状态栏 */}
         <div className="flex items-center gap-2 mt-4">
           <button
             id="asr-model-button"
             onClick={() => setSelectingSceneId('global')}
-            className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-gray-100 border border-gray-200 text-gray-600 text-xs rounded-lg"
+            className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-white/70 border border-gray-1000 text-brand text-xs rounded-lg"
           >
-            <AsrIcon className="w-3 h-3 text-gray-800" />
+            <AsrIcon className="w-3 h-3 text-brand-mint" />
             <span>{asrModelName}</span>
             {asrLoading ? (
               // 加载中：三个点依次闪烁的动画
               <span className="inline-flex items-center gap-0.5">
-                <span className="w-1 h-1 rounded-full bg-gray-500 animate-loading-dot" style={{ animationDelay: '0ms' }} />
-                <span className="w-1 h-1 rounded-full bg-gray-500 animate-loading-dot" style={{ animationDelay: '200ms' }} />
-                <span className="w-1 h-1 rounded-full bg-gray-500 animate-loading-dot" style={{ animationDelay: '400ms' }} />
+                <span className="w-1 h-1 rounded-full bg-brand-mint-soft/60 animate-loading-dot" style={{ animationDelay: '0ms' }} />
+                <span className="w-1 h-1 rounded-full bg-brand-mint-soft/60 animate-loading-dot" style={{ animationDelay: '200ms' }} />
+                <span className="w-1 h-1 rounded-full bg-brand-mint-soft/60 animate-loading-dot" style={{ animationDelay: '400ms' }} />
               </span>
             ) : globalModelConfig?.asrModel?.modelId && (
               asrModelLoaded ? (
                 // 已加载：绿点
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                <span className="w-1.5 h-1.5 rounded-full bg-brand-mint" />
               ) : (
                 // 未加载或加载失败：灰点 + 错误提示
                 <>
-                  <span className="w-1.5 h-1.5 rounded-full bg-gray-400" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-brand-mint-soft/40" />
                   {asrLoadError?.includes('MEMORY_INSUFFICIENT') && (
                     <span className="text-red-500 text-xs ml-1">{t('models.memoryInsufficient')}</span>
                   )}
@@ -997,14 +997,14 @@ export default function HomePanelV2({
             onClick={onNavigateToLlmSettings}
             className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-xs rounded-lg transition-all duration-200 ${
               llmEnabled
-                ? 'bg-gray-100 border border-gray-200 text-gray-600'
-                : 'bg-gray-50 border border-gray-100 text-gray-400'
+                ? 'bg-white/70 border-gray-1000 text-brand'
+                : 'bg-white/60 backdrop-blur-xl border-gray-100 text-brand/60'
             }`}
           >
-            <LlmIcon className={`w-3 h-3 ${llmEnabled ? 'text-gray-800' : 'text-gray-400'}`} />
+            <LlmIcon className={`w-3 h-3 ${llmEnabled ? 'text-brand-mint' : 'text-brand/60'}`} />
             <span>{llmModelName}</span>
             {hasLlmConfig && (
-              <span className={`w-1.5 h-1.5 rounded-full ${llmEnabled ? 'bg-emerald-500' : 'bg-gray-400'}`} />
+              <span className={`w-1.5 h-1.5 rounded-full ${llmEnabled ? 'bg-brand-mint' : 'bg-brand-mint-soft/40'}`} />
             )}
           </button>
           {/* AI 服务开关 */}
@@ -1014,8 +1014,8 @@ export default function HomePanelV2({
               onClick={handleToggleLlm}
               className={`inline-flex items-center justify-center px-1.5 py-0.5 text-xs rounded-lg transition-all duration-200 ${
                 llmEnabled
-                  ? 'bg-emerald-100 border border-emerald-200 text-emerald-600 hover:bg-emerald-200'
-                  : 'bg-gray-100 border border-gray-200 text-gray-400 hover:bg-gray-200'
+                  ? 'bg-brand-mint/25 border-brand-mint/40 text-brand-mint hover:bg-brand-mint/40'
+                  : 'bg-white/70 border-gray-1000 text-brand/60 hover:bg-gray-200'
               }`}
               title={llmEnabled ? t('home.llmEnabled') : t('home.llmDisabled')}
             >
@@ -1027,10 +1027,10 @@ export default function HomePanelV2({
 
       {/* 场景快捷键 - 主角区域 */}
       <section className="flex-1 flex flex-col justify-center">
-        <div className="-mx-4 px-4 py-10" style={{ background: 'radial-gradient(ellipse at center, rgba(243, 244, 246, 0.7) 0%, rgba(243, 244, 246, 0.4) 50%, transparent 90%)' }}>
+        <div className="-mx-4 px-4 py-10" style={{ background: 'radial-gradient(ellipse at center, rgba(16, 185, 129, 0.18) 0%, rgba(16, 185, 129, 0.08) 50%, transparent 90%)' }}>
           <div className="text-center mb-8">
-            <h2 className="text-base font-medium text-gray-700 mb-2">{t('home.shortcutTitle')}</h2>
-            <p className="text-xs text-gray-500">{t('home.shortcutHint')}</p>
+            <h2 className="text-base font-medium text-gray-800 mb-2">{t('home.shortcutTitle')}</h2>
+            <p className="text-xs text-brand/70">{t('home.shortcutHint')}</p>
           </div>
 
           {enabledScenes.length > 0 ? (
@@ -1159,7 +1159,7 @@ export default function HomePanelV2({
                   <div
                     key={scene.id}
                     id={index === 0 ? 'scene-card-first' : undefined}
-                    className="group relative flex flex-col items-center bg-gray-100 border border-gray-200 rounded-2xl px-16 py-10 text-center transition-all duration-200 hover:border-gray-300 hover:shadow-lg min-w-[340px] w-[360px] cursor-pointer shadow-sm"
+                    className="group relative flex flex-col items-center bg-white/70 border border-gray-1000 rounded-2xl px-16 py-10 text-center transition-all duration-200 hover:border-brand-mint/40 hover:shadow-lg min-w-[340px] w-[360px] cursor-pointer shadow-sm"
                     onClick={() => handleEditScene(scene)}
                   >
                     {/* 键帽样式快捷键 */}
@@ -1171,19 +1171,19 @@ export default function HomePanelV2({
                       }}
                     >
                       {/* 键帽底座 - 浅灰色层 */}
-                      <div className="absolute top-[80px] left-1/2 -translate-x-1/2 w-[82px] h-3.5 rounded-b-lg bg-gray-400 transition-all duration-150 group-hover:bg-gray-500 group-hover:-translate-y-0.5"></div>
+                      <div className="absolute top-[80px] left-1/2 -translate-x-1/2 w-[82px] h-3.5 rounded-b-lg bg-brand-mint/40 transition-all duration-150 group-hover:bg-brand-mint group-hover:-translate-y-0.5"></div>
 
                       {/* 键帽顶部 */}
                       <div
                         className={`relative w-[90px] h-[90px] rounded-xl font-mono text-2xl font-bold flex items-center justify-center transition-all duration-150 ${
                           isListening
-                            ? 'bg-amber-400 text-amber-900 animate-pulse'
-                            : 'bg-gray-800 text-white group-hover:bg-gray-900 group-hover:-translate-y-0.5'
+                            ? 'bg-brand-mint text-brand-deep animate-pulse'
+                            : 'bg-brand-mint-soft text-brand-deep border border-brand-line/80 group-hover:bg-brand-mint/70 group-hover:-translate-y-0.5'
                         }`}
                         style={{
                           boxShadow: isListening
-                            ? '0 4px 0 0 rgb(217 119 6)'
-                            : '0 4px 0 0 rgb(55 65 81)'
+                            ? '0 4px 0 0 rgb(16 185 129)'
+                            : '0 4px 0 0 rgb(207 230 220)'
                         }}
                       >
                         {isListening ? (
@@ -1245,13 +1245,13 @@ export default function HomePanelV2({
                     </div>
 
                     {/* 场景名称 */}
-                    <div className="text-sm font-medium text-gray-900">
+                    <div className="text-sm font-medium text-gray-800">
                       {getSceneNameFromPromptType(scene.promptType, scene.customPrompt, t, customPresets)}
                     </div>
 
                     {/* 场景描述 */}
                     {hasLlm && promptType && ['lightPolish', 'translate', 'professionalPolish', 'meetingSecretary'].includes(promptType) && (
-                      <div className="text-xs text-gray-500 mt-1.5 line-clamp-1">
+                      <div className="text-xs text-brand/70 mt-1.5 line-clamp-1">
                         {t(`llmConfig.promptTypeDescs.${promptType}`)}
                       </div>
                     )}
@@ -1260,9 +1260,9 @@ export default function HomePanelV2({
               })}
             </div>
           ) : (
-            <div className="bg-white/60 rounded-xl border border-dashed border-gray-200 flex flex-col items-center justify-center py-12">
-              <div className="text-sm font-medium text-gray-500 mb-1">{t('home.noEnabledScenes')}</div>
-              <div className="text-xs text-gray-500">{t('home.addSceneHint')}</div>
+            <div className="bg-white/60 backdrop-blur-xl rounded-xl border border-dashed border-gray-1000 flex flex-col items-center justify-center py-12">
+              <div className="text-sm font-medium text-brand/70 mb-1">{t('home.noEnabledScenes')}</div>
+              <div className="text-xs text-brand/70">{t('home.addSceneHint')}</div>
             </div>
           )}
         </div>
@@ -1273,49 +1273,49 @@ export default function HomePanelV2({
         <div className="flex justify-center items-stretch">
           {/* 总时长 */}
           <div className="text-center px-8 py-1">
-            <div className="text-lg font-semibold text-gray-800 tabular-nums">
+            <div className="text-lg font-semibold text-brand-deep tabular-nums">
               {formatDuration(stats.totalDuration)}
             </div>
-            <div className="text-xs text-gray-600 mt-1.5">
+            <div className="text-xs text-brand/70 mt-1.5">
               {t('memory.statsDuration')}{stats.activeDays > 0 && ` / ${t('memory.daysCount', { count: stats.activeDays })}`}
             </div>
           </div>
 
           {/* 分割线 */}
-          <div className="w-px bg-gray-100 mx-1 self-stretch"></div>
+          <div className="w-px bg-white/70 mx-1 self-stretch"></div>
 
           {/* 总字数 */}
           <div className="text-center px-8 py-1">
-            <div className="text-lg font-semibold text-gray-800 tabular-nums">
+            <div className="text-lg font-semibold text-brand-deep tabular-nums">
               {(stats.totalWords ?? 0).toLocaleString()}
             </div>
-            <div className="text-xs text-gray-600 mt-1.5">
+            <div className="text-xs text-brand/70 mt-1.5">
               {t('memory.statsWords')}{stats.activeDays > 0 && ` / ${t('memory.avgDaily', { count: avgStats.avgWordsPerDay.toLocaleString() })}`}
             </div>
           </div>
 
           {/* 分割线 */}
-          <div className="w-px bg-gray-100 mx-1 self-stretch"></div>
+          <div className="w-px bg-white/70 mx-1 self-stretch"></div>
 
           {/* 总记录 */}
           <div className="text-center px-8 py-1">
-            <div className="text-lg font-semibold text-gray-800 tabular-nums">
+            <div className="text-lg font-semibold text-brand-deep tabular-nums">
               {stats.totalCount}
             </div>
-            <div className="text-xs text-gray-600 mt-1.5">
+            <div className="text-xs text-brand/70 mt-1.5">
               {t('memory.statsRecords')}{stats.activeDays > 0 && ` / ${t('memory.avgDaily', { count: avgStats.avgRecordsPerDay })}`}
             </div>
           </div>
 
           {/* 分割线 */}
-          <div className="w-px bg-gray-100 mx-1 self-stretch"></div>
+          <div className="w-px bg-white/70 mx-1 self-stretch"></div>
 
           {/* 今日 */}
           <div className="text-center px-8 py-1">
-            <div className="text-lg font-semibold text-gray-800 tabular-nums">
+            <div className="text-lg font-semibold text-brand-deep tabular-nums">
               {stats.todayCount}
             </div>
-            <div className="text-xs text-gray-600 mt-1.5">{t('memory.statsToday')}</div>
+            <div className="text-xs text-brand/70 mt-1.5">{t('memory.statsToday')}</div>
           </div>
         </div>
       </section>

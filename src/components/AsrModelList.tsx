@@ -115,8 +115,8 @@ function getModelSize(model: AsrModelWithStatus): string {
 // Score bar component for model quality metrics
 const ScoreBar = ({ label, score, color = 'blue' }: { label: string; score: number; color?: 'blue' | 'green' }) => (
   <div className="flex items-center gap-2">
-    <span className="text-[11px] text-gray-500 w-10 flex-shrink-0 text-right">{label}</span>
-    <div className="flex-1 h-1.5 bg-gray-200 rounded-full overflow-hidden min-w-[72px]">
+    <span className="text-[11px] text-brand/60 w-10 flex-shrink-0 text-right">{label}</span>
+    <div className="flex-1 h-1.5 bg-white/80 rounded-full overflow-hidden min-w-[72px]">
       <div
         className={`h-full rounded-full ${color === 'blue' ? 'bg-teal-600' : 'bg-amber-300'}`}
         style={{ width: `${(score || 0) * 100}%` }}
@@ -432,15 +432,15 @@ export default function AsrModelList({
               canSelect || canExpand ? 'cursor-pointer' : ''
             } ${
               isSelected
-                ? 'border-gray-700 bg-gray-100'
-                : 'border-gray-200 bg-white hover:border-gray-300'
+                ? 'border-brand-mint bg-brand-mint/15'
+                : 'border-gray-1000 bg-white/60 backdrop-blur-xl hover:border-white/30'
             }`}
           >
             {/* Progress background */}
             {isDownloading && (
               <div className="absolute inset-0 overflow-hidden rounded-xl">
                 <div
-                  className="absolute inset-y-0 left-0 bg-gradient-to-r from-blue-100/60 to-blue-50/40 transition-all duration-300 ease-out"
+                  className="absolute inset-y-0 left-0 bg-gradient-to-r from-brand-mint/20 to-brand-mint/10 transition-all duration-300 ease-out"
                   style={{ width: `${downloadProgress?.percentage ?? 0}%` }}
                 />
                 <div className="absolute inset-y-0 left-0 right-0 bg-gradient-to-r from-transparent via-white/20 to-transparent animate-shimmer" />
@@ -459,7 +459,7 @@ export default function AsrModelList({
                       className="w-6 h-6 object-contain flex-shrink-0"
                     />
                   )}
-                  <span className="font-semibold text-gray-900 text-sm truncate">
+                  <span className="font-semibold text-brand text-sm truncate">
                     {model.preset.name}
                   </span>
                 </div>
@@ -488,41 +488,41 @@ export default function AsrModelList({
                     </div>
                   ) : isSelected ? (
                     // Selected: show checkmark only
-                    <div className="flex items-center gap-1 px-2 py-1 text-xs font-medium rounded bg-gray-100">
+                    <div className="flex items-center gap-1 px-2 py-1 text-xs font-medium rounded bg-white/70">
                       <CheckIcon className="w-3.5 h-3.5 text-emerald-600" />
                       {selectedQuant && (
-                        <span className="text-gray-600">
+                        <span className="text-brand/80">
                           {QUANT_LABELS[selectedQuant] ? t(`models.quantLabels.${QUANT_LABELS[selectedQuant]}`) : selectedQuant}
                         </span>
                       )}
                       {hasMultipleQuantVariants && (
-                        <span className="text-gray-400 text-[10px]">{isExpanded ? '▲' : '▼'}</span>
+                        <span className="text-brand/60 text-[10px]">{isExpanded ? '▲' : '▼'}</span>
                       )}
                     </div>
                   ) : hasMultipleQuantVariants ? (
                     // Multiple quant variants: show default quant label + expand arrow
-                    <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium rounded bg-gray-100">
+                    <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium rounded bg-white/70">
                       {/* Download status dot */}
-                      <span className={`w-1.5 h-1.5 rounded-full ${isDefaultQuantDownloaded ? 'bg-emerald-500' : 'bg-gray-400'}`} />
-                      <span className="text-gray-700">{defaultQuantLabel}</span>
-                      <span className="text-gray-400 text-[10px]">{isExpanded ? '▲' : '▼'}</span>
+                      <span className={`w-1.5 h-1.5 rounded-full ${isDefaultQuantDownloaded ? 'bg-emerald-500' : 'bg-brand-mint-soft/40'}`} />
+                      <span className="text-brand/80">{defaultQuantLabel}</span>
+                      <span className="text-brand/60 text-[10px]">{isExpanded ? '▲' : '▼'}</span>
                     </div>
                   ) : isDefaultQuantDownloaded ? (
                     // Single quant, downloaded: show default quant label
-                    <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium rounded bg-gray-100">
+                    <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium rounded bg-white/70">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                      <span className="text-gray-700">{defaultQuantLabel || t('models.downloaded')}</span>
+                      <span className="text-brand/80">{defaultQuantLabel || t('models.downloaded')}</span>
                     </div>
                   ) : (
                     // Single quant, not downloaded: show download indicator
                     <div
-                      className="flex items-center gap-1 px-2 py-1 text-xs font-medium rounded bg-gray-100 cursor-pointer hover:bg-gray-200"
+                      className="flex items-center gap-1 px-2 py-1 text-xs font-medium rounded bg-white/70 cursor-pointer hover:bg-white/80"
                       onClick={(e) => {
                         e.stopPropagation();
                         startDownload(model);
                       }}
                     >
-                      <DownloadIcon className="w-3.5 h-3.5 text-gray-500" />
+                      <DownloadIcon className="w-3.5 h-3.5 text-brand/70" />
                       <span className="text-gray-600">{t('models.download')}</span>
                     </div>
                   )}
@@ -535,7 +535,7 @@ export default function AsrModelList({
                   <span className="text-xs text-gray-500">{getModelSize(model)}</span>
                 )}
                 {showRecommendation && (
-                  <span className="px-1.5 py-0.5 text-xs font-medium rounded bg-emerald-500 text-white">
+                  <span className="px-1.5 py-0.5 text-xs font-medium rounded bg-emerald-500 text-gray-800">
                     {t('models.recommended')}
                   </span>
                 )}
@@ -598,9 +598,9 @@ export default function AsrModelList({
                           className={`relative flex items-center justify-between px-2 py-1.5 rounded text-xs transition-colors ${
                             isDownloadedVariant
                               ? isSelectedVariant
-                                ? 'bg-blue-50 border border-blue-200'
-                                : 'bg-gray-50 hover:bg-gray-100 cursor-pointer'
-                              : 'hover:bg-gray-50'
+                                ? 'bg-brand-mint/20 border border-brand-mint/40'
+                                : 'bg-white/70 hover:bg-white/80 cursor-pointer'
+                              : 'hover:bg-gray-100'
                           }`}
                           onClick={isDownloadedVariant && !isSelectedVariant && onSelect ? () => {
                             handleQuantSelect(model, variant.quant, true);
@@ -612,9 +612,9 @@ export default function AsrModelList({
                             {/* Radio button style */}
                             <span className={`w-3 h-3 rounded-full border-2 flex items-center justify-center ${
                               isSelectedVariant
-                                ? 'border-blue-500 bg-blue-500'
+                                ? 'border-brand-mint bg-brand-mint'
                                 : isDownloadedVariant
-                                  ? 'border-gray-300'
+                                  ? 'border-white/30'
                                   : 'border-gray-200'
                             }`}>
                               {isSelectedVariant && (
@@ -622,13 +622,13 @@ export default function AsrModelList({
                               )}
                             </span>
                             {/* Display precision label instead of quant name */}
-                            <span className="font-medium text-gray-700">
+                            <span className="font-medium text-brand/90">
                               {QUANT_LABELS[variant.quant]
                                 ? t(`models.quantLabels.${QUANT_LABELS[variant.quant]}`)
                                 : variant.quant}
                             </span>
                             {variant.isRecommended && (
-                              <span className="px-1 py-0.5 text-[10px] font-medium bg-emerald-500 text-white rounded">
+                              <span className="px-1 py-0.5 text-[10px] font-medium bg-emerald-500 text-gray-800 rounded">
                                 {t('models.recommended')}
                               </span>
                             )}

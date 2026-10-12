@@ -143,61 +143,61 @@ export default function MemoryPanel({ records, onClear }: MemoryPanelProps) {
       {/* Page Header */}
       <div className="mb-6">
         <div className="flex items-center justify-between">
-          <h1 className="text-xl font-semibold text-gray-900 mb-2">{t('memory.title')}</h1>
+          <h1 className="text-xl font-semibold text-brand-deep mb-2">{t('memory.title')}</h1>
           <button
             onClick={() => records.length > 0 && setShowClearConfirm(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all duration-200 disabled:opacity-30 disabled:cursor-not-allowed"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-brand/80 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-all duration-200 disabled:opacity-30 disabled:cursor-not-allowed"
             disabled={records.length === 0}
           >
             <TrashIcon />
             {t('memory.clear')}
           </button>
         </div>
-        <p className="text-sm text-gray-600">{t('memory.subtitle')}</p>
+        <p className="text-sm text-brand/80">{t('memory.subtitle')}</p>
       </div>
 
       {/* History List */}
       <div className="space-y-4">
         {Object.entries(groupedRecords).length === 0 ? (
-          <div className="text-center py-16 bg-gray-50 rounded-xl">
-            <div className="w-16 h-16 mx-auto mb-4 bg-gray-100 rounded-full flex items-center justify-center">
-              <svg className="w-8 h-8 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <div className="text-center py-16 bg-white/60 backdrop-blur-xl rounded-xl">
+            <div className="w-16 h-16 mx-auto mb-4 bg-white/70 rounded-full flex items-center justify-center">
+              <svg className="w-8 h-8 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
               </svg>
             </div>
-            <p className="text-gray-600">{t('memory.noRecords')}</p>
-            <p className="text-sm text-gray-500 mt-1">{t('memory.noRecordsHint')}</p>
+            <p className="text-brand/80">{t('memory.noRecords')}</p>
+            <p className="text-sm text-brand/70 mt-1">{t('memory.noRecordsHint')}</p>
           </div>
         ) : (
           <>
             {Object.entries(groupedRecords).map(([date, dateRecords]) => (
               <div key={date} className="space-y-2">
                 {/* Date Header */}
-                <h3 className="text-sm font-semibold text-gray-600 px-1">{date}</h3>
+                <h3 className="text-sm font-semibold text-brand/80 px-1">{date}</h3>
 
                 {/* Records for this date */}
                 <div className="space-y-2">
                   {dateRecords.map((record, index) => (
                     <div
                       key={record.id}
-                      className="group bg-white rounded-xl p-3 border border-gray-200 hover:border-gray-300 hover:shadow-sm transition-all duration-200 cursor-pointer"
+                      className="group bg-white/60 backdrop-blur-xl rounded-xl p-3 border border-gray-100 hover:border-gray-200 hover:shadow-sm transition-all duration-200 cursor-pointer"
                       style={{ animationDelay: `${index * 50}ms` }}
                     >
                       <div className="flex items-start gap-3">
                         {/* Time */}
-                        <div className="flex-shrink-0 w-12 text-sm font-medium text-gray-500 pt-0.5">
+                        <div className="flex-shrink-0 w-12 text-sm font-medium text-brand/70 pt-0.5">
                           {formatTime(record.timestamp)}
                         </div>
 
                         {/* Content */}
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm text-gray-600 leading-relaxed line-clamp-3">
+                          <p className="text-sm text-brand/80 leading-relaxed line-clamp-3">
                             {record.content}
                           </p>
 
                           {/* Meta info */}
                           <div className="flex items-center justify-between mt-2">
-                            <div className="flex items-center gap-4 text-xs text-gray-500">
+                            <div className="flex items-center gap-4 text-xs text-brand/70">
                               <span className="flex items-center gap-1">
                                 <ClockIcon />
                                 {formatDuration(record.duration)}
@@ -212,7 +212,7 @@ export default function MemoryPanel({ records, onClear }: MemoryPanelProps) {
                                 e.stopPropagation();
                                 handleCopy(record.content);
                               }}
-                              className="p-1.5 rounded-lg text-gray-500 hover:text-gray-600 hover:bg-gray-100 transition-colors"
+                              className="p-1.5 rounded-lg text-brand/70 hover:text-brand hover:bg-gray-100 transition-colors"
                               title={t('memory.copied')}
                             >
                               <CopyIcon />
@@ -232,7 +232,7 @@ export default function MemoryPanel({ records, onClear }: MemoryPanelProps) {
                 <button
                   onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                   disabled={currentPage === 1}
-                  className="p-2 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent transition-colors"
+                  className="p-2 rounded-lg text-brand/70 hover:text-brand hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent transition-colors"
                   title={t('memory.prevPage')}
                 >
                   <ChevronLeftIcon />
@@ -245,8 +245,8 @@ export default function MemoryPanel({ records, onClear }: MemoryPanelProps) {
                       onClick={() => setCurrentPage(page)}
                       className={`min-w-[32px] h-8 px-2 rounded-lg text-sm font-medium transition-colors ${
                         currentPage === page
-                          ? 'bg-gray-900 text-white'
-                          : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
+                          ? 'bg-brand-mint-soft text-brand-deep'
+                          : 'text-brand/80 hover:text-brand hover:bg-gray-100'
                       }`}
                     >
                       {page}
@@ -257,13 +257,13 @@ export default function MemoryPanel({ records, onClear }: MemoryPanelProps) {
                 <button
                   onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                   disabled={currentPage === totalPages}
-                  className="p-2 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent transition-colors"
+                  className="p-2 rounded-lg text-brand/70 hover:text-brand hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent transition-colors"
                   title={t('memory.nextPage')}
                 >
                   <ChevronRightIcon />
                 </button>
 
-                <span className="ml-4 text-sm text-gray-500">
+                <span className="ml-4 text-sm text-brand/70">
                   {t('memory.totalRecords', { count: records.length })}
                 </span>
               </div>
@@ -275,19 +275,19 @@ export default function MemoryPanel({ records, onClear }: MemoryPanelProps) {
       {/* Clear Confirmation Modal */}
       {showClearConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full mx-4 shadow-xl animate-scale-in">
+          <div className="bg-brand-mint-soft/80 backdrop-blur-xl rounded-2xl p-6 max-w-sm w-full mx-4 shadow-xl animate-scale-in border border-brand-line/60">
             <div className="text-center">
               <div className="w-12 h-12 mx-auto mb-4 bg-red-100 rounded-full flex items-center justify-center">
                 <TrashIcon />
               </div>
-              <h3 className="text-base font-semibold text-gray-900 mb-2">{t('memory.confirmClear')}</h3>
-              <p className="text-sm text-gray-600 mb-6">
+              <h3 className="text-base font-semibold text-gray-800 mb-2">{t('memory.confirmClear')}</h3>
+              <p className="text-sm text-brand/80 mb-6">
                 {t('memory.confirmClearDesc')}
               </p>
               <div className="flex gap-3">
                 <button
                   onClick={() => setShowClearConfirm(false)}
-                  className="flex-1 px-4 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors"
+                  className="flex-1 px-4 py-2.5 text-sm font-medium text-brand bg-white/70 hover:bg-gray-200 rounded-lg transition-colors"
                 >
                   {t('memory.cancel')}
                 </button>

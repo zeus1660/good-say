@@ -44,18 +44,18 @@ export default function ConfirmModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-modal-title"
-        className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 animate-scale-in"
+        className="bg-brand-mint-soft/80 backdrop-blur-xl rounded-2xl shadow-xl w-full max-w-md mx-4 animate-scale-in border border-brand-line/60"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="px-6 py-4 border-b border-gray-100">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center">
-              <svg className="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-10 h-10 rounded-full bg-white/70 flex items-center justify-center">
+              <svg className="w-5 h-5 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
               </svg>
             </div>
-            <h3 id="confirm-modal-title" className="text-base font-semibold text-gray-900">
+            <h3 id="confirm-modal-title" className="text-base font-semibold text-gray-800">
               {title}
             </h3>
           </div>
@@ -63,7 +63,7 @@ export default function ConfirmModal({
 
         {/* Content */}
         <div className="px-6 py-5">
-          <p className="text-sm text-gray-600 leading-relaxed">
+          <p className="text-sm text-brand/80 leading-relaxed">
             {message}
           </p>
         </div>
@@ -72,14 +72,14 @@ export default function ConfirmModal({
         <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
           <button
             onClick={onCancel}
-            className="px-5 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition-all duration-200 active:scale-95"
+            className="px-5 py-2.5 text-sm font-medium text-brand bg-white/70 hover:bg-gray-200 rounded-lg transition-all duration-200 active:scale-95"
           >
             {cancelText}
           </button>
           <button
             onClick={onConfirm}
             autoFocus
-            className="px-5 py-2.5 text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 rounded-lg transition-all duration-200 active:scale-95"
+            className="px-5 py-2.5 text-sm font-medium text-brand-deep bg-brand-mint-soft hover:bg-brand-mint/70 rounded-lg transition-all duration-200 active:scale-95"
           >
             {confirmText}
           </button>

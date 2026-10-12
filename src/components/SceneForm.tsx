@@ -371,9 +371,9 @@ export default function SceneForm({
 
   return (
     <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center z-50 animate-fade-in">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 animate-scale-in">
+      <div className="bg-brand-mint-soft/80 backdrop-blur-xl rounded-2xl shadow-xl w-full max-w-md mx-4 animate-scale-in border border-brand-line/60">
         <div className="px-6 py-4 border-b border-gray-100">
-          <h3 className="text-base font-semibold text-gray-900">
+          <h3 className="text-base font-semibold text-gray-800">
             {scene ? t('sceneForm.editScene') : t('sceneForm.addScene')}
           </h3>
         </div>
@@ -381,19 +381,19 @@ export default function SceneForm({
         <form onSubmit={handleSubmit} className="p-6 space-y-5">
           {/* Shortcut */}
           <div>
-            <label htmlFor="shortcut" className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="shortcut" className="block text-sm font-medium text-brand/80 mb-2">
               {t('sceneForm.shortcut')}
             </label>
             <button
               type="button"
               ref={inputRef}
               onClick={handleInputClick}
-              className={`w-full px-4 py-3 bg-gray-50 border rounded-xl focus:outline-none focus:ring-2 focus:ring-gray-900 focus:border-transparent transition-all duration-200 text-left ${
-                errors.shortcut || errors.conflict || conflictWarning ? 'border-red-300' : 'border-gray-200'
+              className={`w-full px-4 py-3 bg-white/70 border rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent transition-all duration-200 text-left ${
+                errors.shortcut || errors.conflict || conflictWarning ? 'border-red-300' : 'border-gray-1000'
               } ${isListening ? 'ring-2 ring-amber-400' : ''}`}
             >
               {isListening ? (
-                <span className="text-gray-400 animate-pulse">
+                <span className="text-brand/60 animate-pulse">
                   {pressedModifiers.length > 0
                     ? pressedModifiers.map(mod => {
                         // 简化显示：LeftCtrl -> Ctrl, RightShift -> Shift
@@ -411,7 +411,7 @@ export default function SceneForm({
                   const { prefix, main } = parseShortcutForDisplay(shortcut, t);
                   return prefix ? (
                     <span className="flex items-center gap-1">
-                      <span className="text-xs text-gray-500">{prefix}</span>
+                      <span className="text-xs text-brand/70">{prefix}</span>
                       <span className="font-medium">{main}</span>
                     </span>
                   ) : (
@@ -419,7 +419,7 @@ export default function SceneForm({
                   );
                 })()
               ) : (
-                <span className="text-gray-400">{t('sceneForm.shortcutPlaceholder')}</span>
+                <span className="text-brand/60">{t('sceneForm.shortcutPlaceholder')}</span>
               )}
             </button>
             {(errors.shortcut || errors.conflict || conflictWarning) && (
@@ -428,23 +428,23 @@ export default function SceneForm({
               </p>
             )}
             {(errors.conflict || conflictWarning) && (
-              <p className="mt-1 text-xs text-amber-600">
+              <p className="mt-1 text-xs text-brand/70">
                 {t('sceneForm.shortcutConflictTip')}
               </p>
             )}
-            <p className="mt-1.5 text-xs text-gray-500">{t('sceneForm.shortcutSupport')}</p>
+            <p className="mt-1.5 text-xs text-brand/70">{t('sceneForm.shortcutSupport')}</p>
           </div>
 
           {/* Prompt Type Selection */}
           <div>
-            <label htmlFor="promptType" className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="promptType" className="block text-sm font-medium text-brand/80 mb-2">
               {t('llmConfig.scenePrompt')}
             </label>
             <select
               id="promptType"
               value={promptType}
               onChange={(e) => setPromptType(e.target.value)}
-              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-gray-900 focus:border-transparent transition-all duration-200"
+              className="w-full px-4 py-3 bg-white/70 border border-gray-1000 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent transition-all duration-200"
             >
               {BUILTIN_PROMPT_TYPES.map((type) => (
                 <option key={type.id} value={type.id}>
@@ -462,13 +462,13 @@ export default function SceneForm({
               )}
               <option value="custom">{t('llmConfig.promptTypes.custom')}</option>
             </select>
-            <p className="mt-1.5 text-xs text-gray-500">{t('sceneForm.promptTypeHint')}</p>
+            <p className="mt-1.5 text-xs text-brand/70">{t('sceneForm.promptTypeHint')}</p>
           </div>
 
           {/* Custom Prompt (only show when "custom" is selected) */}
           {promptType === 'custom' && (
             <div>
-              <label htmlFor="customPrompt" className="block text-sm font-medium text-gray-700 mb-2">
+              <label htmlFor="customPrompt" className="block text-sm font-medium text-brand/80 mb-2">
                 {t('llmConfig.promptPlaceholder')}
               </label>
               <textarea
@@ -477,9 +477,9 @@ export default function SceneForm({
                 onChange={(e) => setCustomPrompt(e.target.value)}
                 placeholder={t('llmConfig.promptPlaceholder')}
                 rows={4}
-                className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-gray-900 focus:border-transparent transition-all duration-200 resize-none"
+                className="w-full px-4 py-3 bg-white/70 border border-gray-1000 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent transition-all duration-200 resize-none"
               />
-              <p className="mt-1.5 text-xs text-gray-500">{t('llmConfig.promptTip')}</p>
+              <p className="mt-1.5 text-xs text-brand/70">{t('llmConfig.promptTip')}</p>
             </div>
           )}
 
@@ -488,13 +488,13 @@ export default function SceneForm({
             <button
               type="button"
               onClick={onCancel}
-              className="px-5 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition-all duration-200 active:scale-95"
+              className="px-5 py-2.5 text-sm font-medium text-brand bg-white/70 hover:bg-gray-200 rounded-lg transition-all duration-200 active:scale-95"
             >
               {t('common.cancel')}
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 rounded-lg transition-all duration-200 active:scale-95"
+              className="px-5 py-2.5 text-sm font-medium text-brand-deep bg-brand-mint-soft hover:bg-brand-mint/70 rounded-lg transition-all duration-200 active:scale-95"
             >
               {t('common.save')}
             </button>

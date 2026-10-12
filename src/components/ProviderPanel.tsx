@@ -71,18 +71,18 @@ function ProviderSelectDropdown({ providers, selectedId, onSelect, onConfigure, 
       <button
         type="button"
         onClick={() => setOpen(o => !o)}
-        className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border bg-white transition-all duration-200 cursor-pointer ${
+        className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border bg-white/60 backdrop-blur-xl transition-all duration-200 cursor-pointer ${
           open
-            ? 'border-gray-400 ring-2 ring-gray-100'
-            : 'border-gray-200 hover:border-gray-300'
+            ? 'border-brand-mint ring-2 ring-brand-mint/30'
+            : 'border-gray-100 hover:border-gray-200'
         }`}
       >
         <div className="flex items-center gap-3 flex-1 min-w-0">
           {selectedLogo ? (
             <img src={selectedLogo} alt={selected?.meta.label} className="w-5 h-5 object-contain flex-shrink-0" />
           ) : (
-            <span className="w-5 h-5 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
-              <svg className="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <span className="w-5 h-5 rounded-full bg-white/70 flex items-center justify-center flex-shrink-0">
+              <svg className="w-3 h-3 text-brand/60" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
               </svg>
             </span>
@@ -97,7 +97,7 @@ function ProviderSelectDropdown({ providers, selectedId, onSelect, onConfigure, 
           )}
         </div>
         <svg
-          className={`w-4 h-4 text-gray-400 flex-shrink-0 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+          className={`w-4 h-4 text-brand/60 flex-shrink-0 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
@@ -108,7 +108,7 @@ function ProviderSelectDropdown({ providers, selectedId, onSelect, onConfigure, 
 
       {/* Dropdown panel */}
       {open && (
-        <div className="absolute z-20 mt-2 w-full max-h-80 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-lg">
+        <div className="absolute z-20 mt-2 w-full max-h-80 overflow-y-auto rounded-xl border border-brand-line/60 bg-brand-mint-soft/80 backdrop-blur-xl shadow-lg">
           {providers.map((provider) => {
             const isConfigured = provider.instance?.enabled ?? false;
             const isCurrent = provider.meta.id === selectedId;
@@ -122,7 +122,7 @@ function ProviderSelectDropdown({ providers, selectedId, onSelect, onConfigure, 
                   onSelect(provider.meta.id);
                 }}
                 className={`flex items-center justify-between gap-3 px-3.5 py-2.5 cursor-pointer transition-colors ${
-                  isCurrent ? 'bg-gray-50' : 'hover:bg-gray-50'
+                  isCurrent ? 'bg-white/70' : 'hover:bg-gray-100'
                 } ${provider.meta.id !== providers[providers.length - 1]?.meta.id ? 'border-b border-gray-100' : ''}`}
               >
                 <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -138,7 +138,7 @@ function ProviderSelectDropdown({ providers, selectedId, onSelect, onConfigure, 
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-gray-500 truncate">{provider.meta.description}</p>
+                    <p className="text-xs text-brand/70 truncate">{provider.meta.description}</p>
                   </div>
                 </div>
 
@@ -151,7 +151,7 @@ function ProviderSelectDropdown({ providers, selectedId, onSelect, onConfigure, 
                         setOpen(false);
                         onConfigure(provider.meta.id);
                       }}
-                      className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+                      className="p-1.5 text-brand/60 hover:text-brand hover:bg-gray-100 rounded-lg transition-colors"
                       title={t('common.edit')}
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -166,7 +166,7 @@ function ProviderSelectDropdown({ providers, selectedId, onSelect, onConfigure, 
                         setOpen(false);
                         onConfigure(provider.meta.id);
                       }}
-                      className="px-2 py-1 text-xs font-medium text-amber-600 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100 transition-colors flex-shrink-0"
+                      className="px-2 py-1 text-xs font-medium text-brand bg-brand-bg border border-brand-line rounded-lg hover:bg-brand-line transition-colors flex-shrink-0"
                     >
                       {t('models.setup')}
                     </button>
@@ -273,7 +273,7 @@ export default function ProviderPanel({ onConfigChange }: ProviderPanelProps) {
   if (loading) {
     return (
       <div className="min-h-[400px] flex items-center justify-center">
-        <div className="text-gray-500">{t('models.loading')}</div>
+        <div className="text-brand/70">{t('models.loading')}</div>
       </div>
     );
   }
@@ -282,8 +282,8 @@ export default function ProviderPanel({ onConfigChange }: ProviderPanelProps) {
     <div className="min-h-[400px] space-y-6">
       {/* Page Header */}
       <div className="mb-6">
-        <h1 className="text-xl font-semibold text-gray-900 mb-2">{t('modelConfig.llmProvidersTitle')}</h1>
-        <p className="text-sm text-gray-600">{t('modelConfig.llmProvidersSubtitle')}</p>
+        <h1 className="text-xl font-semibold text-brand-deep mb-2">{t('modelConfig.llmProvidersTitle')}</h1>
+        <p className="text-sm text-brand/80">{t('modelConfig.llmProvidersSubtitle')}</p>
       </div>
 
       {/* Provider List */}

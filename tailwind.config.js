@@ -41,6 +41,16 @@ export default {
         '2xl': ['1.5rem', { lineHeight: '2rem', letterSpacing: '-0.015em' }],
       },
       colors: {
+        // 官网深绿品牌色（与 goodsay-server 后台 --gs-* 对齐）
+        brand: {
+          DEFAULT: '#1b5a41', // 深墨绿（--ink / --gs-ink，主内容背景调浅一档）
+          deep: '#2a7355',    // 渐变深绿（--gs-emerald，导航/渐变调浅一档）
+          mint: '#10b981',    // 薄荷绿（--mint / --gs-mint）
+          'mint-soft': '#d7f5ea',
+          bg: '#eef7f2',      // 浅绿背景
+          milk: '#F7FAF8',    // 暖白微绿底
+          line: '#cfe6dc',    // 灰绿边框
+        },
         primary: {
           DEFAULT: '#3B82F6',
           50: '#EFF6FF',

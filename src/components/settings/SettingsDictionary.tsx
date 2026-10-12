@@ -158,14 +158,14 @@ export default function SettingsDictionary({ config, onSave }: SettingsDictionar
       {/* Header */}
       <div className="mb-6">
         <div className="flex items-center gap-2 mb-2">
-          <h2 className="text-xl font-semibold text-gray-900">{t('dictionary.title')}</h2>
+          <h2 className="text-xl font-semibold text-brand-deep">{t('dictionary.title')}</h2>
           {enabled && (
-            <span className="px-2 py-0.5 text-xs font-medium text-white bg-gray-700 rounded-full">
+            <span className="px-2 py-0.5 text-xs font-medium text-brand-deep bg-brand-mint-soft rounded-full">
               {t('dictionary.active')}
             </span>
           )}
         </div>
-        <p className="text-sm text-gray-600">{t('dictionary.subtitle')}</p>
+        <p className="text-sm text-brand/80">{t('dictionary.subtitle')}</p>
       </div>
 
       {/* Error message */}
@@ -179,23 +179,23 @@ export default function SettingsDictionary({ config, onSave }: SettingsDictionar
       <div className="space-y-2">
         {/* Enable toggle */}
         <div className={`flex items-center justify-between p-3 rounded-xl border border-gray-100 transition-all duration-200 ${
-          enabled ? 'bg-gray-100' : 'bg-white hover:bg-gray-50'
+          enabled ? 'bg-white/70' : 'bg-white/60 backdrop-blur-xl hover:bg-gray-100'
         }`}>
           <div className="flex items-center">
-            <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center mr-3">
-              <svg className={`w-4 h-4 ${enabled ? 'text-gray-900' : 'text-gray-500'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
+              <svg className={`w-4 h-4 ${enabled ? 'text-gray-800' : 'text-brand/70'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
               </svg>
             </div>
             <div>
-              <p className="font-semibold text-sm text-gray-900">{t('dictionary.enable')}</p>
-              <p className="text-xs text-gray-500">{t('dictionary.enableDesc')}</p>
+              <p className="font-semibold text-sm text-gray-800">{t('dictionary.enable')}</p>
+              <p className="text-xs text-brand/70">{t('dictionary.enableDesc')}</p>
             </div>
           </div>
           <button
             onClick={handleToggleEnabled}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-gray-700 focus:ring-offset-2 ${
-              enabled ? 'bg-gray-700' : 'bg-gray-200'
+            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-brand-mint focus:ring-offset-2 ${
+              enabled ? 'bg-brand/70' : 'bg-white/80'
             } cursor-pointer`}
           >
             <span
@@ -207,16 +207,16 @@ export default function SettingsDictionary({ config, onSave }: SettingsDictionar
         </div>
 
         {/* Words textarea */}
-        <div className="p-3 rounded-xl border border-gray-100 bg-white hover:bg-gray-50 transition-all duration-200">
+        <div className="p-3 rounded-xl border border-gray-100 bg-white/60 backdrop-blur-xl hover:bg-gray-100 transition-all duration-200">
           <div className="flex items-center mb-3">
-            <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center mr-3">
-              <svg className={`w-4 h-4 ${enabled ? 'text-gray-900' : 'text-gray-400'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
+              <svg className={`w-4 h-4 ${enabled ? 'text-gray-800' : 'text-brand/60'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h16M4 18h16" />
               </svg>
             </div>
             <div>
-              <p className="font-semibold text-sm text-gray-900">{t('dictionary.wordList')}</p>
-              <p className="text-xs text-gray-500">{t('dictionary.wordListDesc')}</p>
+              <p className="font-semibold text-sm text-gray-800">{t('dictionary.wordList')}</p>
+              <p className="text-xs text-brand/70">{t('dictionary.wordListDesc')}</p>
             </div>
           </div>
           <textarea
@@ -225,14 +225,14 @@ export default function SettingsDictionary({ config, onSave }: SettingsDictionar
             disabled={!enabled}
             rows={8}
             placeholder={enabled ? t('dictionary.placeholder') : t('dictionary.enableFirst')}
-            className={`w-full px-3 py-2.5 text-sm leading-relaxed border border-gray-200 rounded-lg resize-none transition-colors ${
+            className={`w-full px-3 py-2.5 text-sm leading-relaxed border border-gray-1000 rounded-lg resize-none transition-colors ${
               enabled
-                ? 'bg-gray-50 focus:ring-2 focus:ring-gray-900 focus:border-transparent text-gray-900'
-                : 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                ? 'bg-white/70 focus:ring-2 focus:ring-brand-mint focus:border-transparent text-gray-800'
+                : 'bg-white/60 backdrop-blur-xl text-brand/60 cursor-not-allowed'
             }`}
           />
           {enabled && (
-            <p className="mt-2 text-xs text-gray-500">
+            <p className="mt-2 text-xs text-brand/70">
               {t('dictionary.totalWords', { count: parseWordsText(wordsText).length })}
             </p>
           )}

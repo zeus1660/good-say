@@ -137,7 +137,7 @@ export function TranscribeProgress({
   return (
     <div className={`transcribe-progress ${className}`}>
       {/* 进度条 */}
-      <div className="relative h-2 bg-gray-200 rounded-full overflow-hidden">
+      <div className="relative h-2 bg-white/80 rounded-full overflow-hidden">
         <div
           className="absolute top-0 left-0 h-full bg-gradient-to-r from-blue-500 to-blue-600 rounded-full transition-all duration-100 ease-out"
           style={{ width: `${progress}%` }}

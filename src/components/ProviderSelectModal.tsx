@@ -90,8 +90,8 @@ export default function ProviderSelectModal({
     return (
       <div className="fixed inset-0 z-[60] flex items-center justify-center">
         <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
-        <div className="relative bg-white rounded-2xl shadow-xl p-6">
-          <div className="text-gray-500">{t('common.loading')}</div>
+        <div className="relative bg-brand-mint-soft/80 backdrop-blur-xl border border-brand-line/60 rounded-2xl shadow-xl p-6">
+          <div className="text-brand/70">{t('common.loading')}</div>
         </div>
       </div>
     );
@@ -107,13 +107,13 @@ export default function ProviderSelectModal({
         />
 
         {/* Modal */}
-        <div className="relative w-full max-w-2xl mx-4 bg-white rounded-2xl shadow-2xl overflow-hidden">
+        <div className="relative w-full max-w-2xl mx-4 bg-brand-mint-soft/80 backdrop-blur-xl border border-brand-line/60 rounded-2xl shadow-2xl overflow-hidden">
           {/* Header */}
           <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-            <h2 className="text-base font-semibold text-gray-900">{t('provider.selectProvider')}</h2>
+            <h2 className="text-base font-semibold text-gray-800">{t('provider.selectProvider')}</h2>
             <button
               onClick={onClose}
-              className="p-1 text-gray-400 hover:text-gray-600 rounded-lg transition-colors"
+              className="p-1 text-brand/60 hover:text-brand rounded-lg transition-colors"
             >
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -172,10 +172,10 @@ export default function ProviderSelectModal({
           </div>
 
           {/* Footer */}
-          <div className="flex items-center justify-end px-6 py-4 border-t border-gray-100 bg-gray-50">
+          <div className="flex items-center justify-end px-6 py-4 border-t border-gray-100 bg-white/60 backdrop-blur-xl">
             <button
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-gray-700 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
+              className="px-4 py-2 text-sm font-medium text-brand/80 hover:text-brand hover:bg-gray-100 rounded-lg transition-colors"
             >
               {t('common.cancel')}
             </button>
@@ -219,10 +219,10 @@ function ProviderCard({ provider, selected, onClick, onEdit }: ProviderCardProps
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onClick(); }}
       className={`relative px-3 py-2 rounded-lg border transition-all duration-200 text-left w-full cursor-pointer ${
         selected
-          ? 'border-emerald-400 bg-emerald-50 shadow-sm ring-1 ring-emerald-400'
+          ? 'border-brand-mint bg-brand-mint/15 shadow-sm ring-1 ring-brand-mint'
           : configured
-            ? 'border-gray-300 bg-gray-50 hover:border-gray-400 hover:shadow-sm'
-            : 'bg-white border-gray-200 hover:border-gray-300 hover:shadow-sm'
+            ? 'border-gray-200 bg-white/60 backdrop-blur-xl hover:border-white/30 hover:shadow-sm'
+            : 'bg-white/60 backdrop-blur-xl border-gray-1000 hover:border-white/30 hover:shadow-sm'
       }`}
     >
       {/* Selected indicator - green checkmark */}
@@ -250,7 +250,7 @@ function ProviderCard({ provider, selected, onClick, onEdit }: ProviderCardProps
       )}
 
       {/* Label */}
-      <div className={`font-medium text-gray-900 text-sm ${
+      <div className={`font-medium text-brand text-sm ${
         configured && onEdit
           ? (selected ? 'pr-12' : 'pr-8')
           : ''

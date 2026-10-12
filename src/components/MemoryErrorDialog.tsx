@@ -21,18 +21,18 @@ export default function MemoryErrorDialog({
 
   return (
     <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-50">
-      <div className="bg-white rounded-2xl shadow-xl p-6 w-[400px]">
+      <div className="bg-brand-mint-soft/80 backdrop-blur-xl rounded-2xl shadow-xl p-6 w-[400px] border border-brand-line/60">
         <div className="flex justify-center mb-3">
-          <div className="w-12 h-12 bg-amber-50 rounded-full flex items-center justify-center">
+          <div className="w-12 h-12 bg-white/70 rounded-full flex items-center justify-center">
             <svg className="w-6 h-6 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
           </div>
         </div>
-        <h3 className="text-base font-semibold text-gray-900 text-center mb-2">
+        <h3 className="text-base font-semibold text-gray-800 text-center mb-2">
           {t('memory.insufficientTitle', '内存空间不足')}
         </h3>
-        <div className="text-sm text-gray-600 text-center mb-6 space-y-1">
+        <div className="text-sm text-brand/80 text-center mb-6 space-y-1">
           <p>
             {t('memory.modelRequires', { name: modelName, memory: requiredMemory })}
           </p>
@@ -45,7 +45,7 @@ export default function MemoryErrorDialog({
         </div>
         <button
           onClick={onClose}
-          className="w-full px-4 py-2.5 text-sm font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-lg transition-colors"
+          className="w-full px-4 py-2.5 text-sm font-medium text-brand-deep bg-brand-mint-soft hover:bg-brand-mint/70 rounded-lg transition-colors"
         >
           {t('common.ok', '知道了')}
         </button>

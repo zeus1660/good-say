@@ -15,8 +15,8 @@ export default function AccessibilityBanner({ mode, onAuthorize, onDismiss }: Ac
   const { t } = useTranslation();
 
   return (
-    <div className="fixed top-0 left-0 right-0 z-[100] flex items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2.5">
-      <p className="text-sm text-amber-800">
+    <div className="fixed top-0 left-0 right-0 z-[100] flex items-center justify-between gap-3 border-b border-brand-line bg-brand-bg px-4 py-2.5">
+      <p className="text-sm text-brand">
         {mode === 'accessibility'
           ? t('accessibility.bannerText')
           : t('accessibility.keyhookBannerText')}
@@ -24,13 +24,13 @@ export default function AccessibilityBanner({ mode, onAuthorize, onDismiss }: Ac
       <div className="flex shrink-0 items-center gap-2">
         <button
           onClick={onAuthorize}
-          className="rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-amber-700"
+          className="rounded-lg bg-brand-mint-soft px-3 py-1.5 text-sm font-medium text-brand-deep transition-colors hover:bg-brand-mint/70"
         >
           {t('accessibility.authorize')}
         </button>
         <button
           onClick={onDismiss}
-          className="rounded-lg px-2 py-1.5 text-sm text-amber-600 transition-colors hover:text-amber-800"
+          className="rounded-lg px-2 py-1.5 text-sm text-brand-mint transition-colors hover:text-brand"
         >
           {t('accessibility.dismiss')}
         </button>

@@ -241,7 +241,7 @@ export default function SettingsPrompt() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-gray-500">{t('common.loading')}</div>
+        <div className="text-brand/70">{t('common.loading')}</div>
       </div>
     );
   }
@@ -250,13 +250,13 @@ export default function SettingsPrompt() {
     <div className="space-y-6">
       {/* Page Header */}
       <div className="mb-6">
-        <h1 className="text-xl font-semibold text-gray-900 mb-2">{t('settings.prompt.title')}</h1>
-        <p className="text-sm text-gray-500">{t('settings.prompt.subtitle')}</p>
+        <h1 className="text-xl font-semibold text-brand-deep mb-2">{t('settings.prompt.title')}</h1>
+        <p className="text-sm text-brand/70">{t('settings.prompt.subtitle')}</p>
       </div>
 
       {/* Preset Type Buttons */}
       <div>
-        <label className="block text-sm font-medium text-gray-500 mb-2">
+        <label className="block text-sm font-medium text-brand/70 mb-2">
           {t('settings.prompt.selectPreset')}
         </label>
         <div className="flex flex-wrap gap-2 mb-4">
@@ -268,8 +268,8 @@ export default function SettingsPrompt() {
               onClick={() => handleTypeChange(type)}
               className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
                 selectedType === type
-                  ? 'bg-gray-900 text-white'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  ? 'bg-brand-mint-soft text-brand-deep'
+                  : 'bg-white/70 text-brand hover:bg-gray-200'
               }`}
             >
               {getPromptTypeLabel(type, t)}
@@ -284,7 +284,7 @@ export default function SettingsPrompt() {
                 onClick={() => handleTypeChange(presetName)}
                 className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
                   selectedType === presetName
-                    ? 'bg-gray-900 text-white'
+                    ? 'bg-brand-mint-soft text-brand-deep'
                     : 'bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200'
                 }`}
               >
@@ -318,7 +318,7 @@ export default function SettingsPrompt() {
                 }}
                 placeholder={t('llmConfig.newPresetName')}
                 autoFocus
-                className="w-28 px-2 py-1 text-sm bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-gray-500 focus:border-transparent"
+                className="w-28 px-2 py-1 text-sm bg-white/70 border border-gray-1000 rounded-lg focus:ring-2 focus:ring-brand-mint focus:border-transparent"
               />
               <button
                 type="button"
@@ -336,7 +336,7 @@ export default function SettingsPrompt() {
             <button
               type="button"
               onClick={() => setIsAddingPreset(true)}
-              className="px-3 py-1.5 text-sm font-medium rounded-lg transition-colors bg-gray-50 text-gray-500 hover:bg-gray-100 hover:text-gray-700 border border-gray-200"
+              className="px-3 py-1.5 text-sm font-medium rounded-lg transition-colors bg-white/60 backdrop-blur-xl text-brand/70 hover:bg-gray-100 hover:text-brand border border-gray-100"
               title={t('llmConfig.addPreset')}
             >
               + {t('settings.prompt.addPreset')}
@@ -347,17 +347,17 @@ export default function SettingsPrompt() {
 
       {/* Prompt Editor */}
       <div>
-        <label className="block text-sm font-medium text-gray-500 mb-2">
+        <label className="block text-sm font-medium text-brand/70 mb-2">
           {t('settings.prompt.editPrompt')}
         </label>
         <textarea
           value={currentPromptValue}
           onChange={(e) => handlePromptChange(e.target.value)}
           rows={12}
-          className="w-full px-4 py-3 bg-white border border-gray-200 rounded-lg text-sm text-gray-600 focus:ring-2 focus:ring-gray-500 focus:border-transparent resize-none"
+          className="w-full px-4 py-3 bg-white/70 border border-gray-1000 rounded-lg text-sm text-brand focus:ring-2 focus:ring-brand-mint focus:border-transparent resize-none"
           placeholder={t('llmConfig.promptPlaceholder')}
         />
-        <p className="mt-2 text-xs text-gray-400">
+        <p className="mt-2 text-xs text-brand/60">
           {t('llmConfig.promptTip')}
         </p>
       </div>
@@ -367,7 +367,7 @@ export default function SettingsPrompt() {
         <button
           onClick={handleSave}
           disabled={saving}
-          className="px-6 py-2.5 bg-gray-900 text-white text-sm font-medium rounded-lg hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          className="px-6 py-2.5 bg-brand-mint-soft text-brand-deep text-sm font-medium rounded-lg hover:bg-brand-mint/70 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
           {saving ? t('common.saving') : t('common.save')}
         </button>

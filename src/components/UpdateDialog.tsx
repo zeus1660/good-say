@@ -228,14 +228,14 @@ export default function UpdateDialog({
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center">
         <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
-        <div className="relative w-full max-w-md mx-4 bg-white rounded-2xl shadow-2xl overflow-hidden animate-slide-in">
+        <div className="relative w-full max-w-md mx-4 bg-brand-mint-soft/80 backdrop-blur-xl rounded-2xl shadow-2xl overflow-hidden animate-slide-in border border-brand-line/60">
           <div className="px-6 py-8 text-center">
             <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-blue-100 flex items-center justify-center animate-spin">
               <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
               </svg>
             </div>
-            <p className="text-sm text-gray-600">{t('update.checking')}</p>
+            <p className="text-sm text-brand/80">{t('update.checking')}</p>
           </div>
         </div>
       </div>
@@ -251,7 +251,7 @@ export default function UpdateDialog({
       />
 
       {/* Dialog */}
-      <div className="relative w-full max-w-md mx-4 bg-white rounded-2xl shadow-2xl overflow-hidden animate-slide-in">
+      <div className="relative w-full max-w-md mx-4 bg-brand-mint-soft/80 backdrop-blur-xl rounded-2xl shadow-2xl overflow-hidden animate-slide-in border border-brand-line/60">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <div className="flex items-center gap-3">
@@ -270,14 +270,14 @@ export default function UpdateDialog({
                 />
               </svg>
             </div>
-            <h2 className="text-base font-semibold text-gray-900">
+            <h2 className="text-base font-semibold text-gray-800">
               {t('update.newVersionAvailable')}
             </h2>
           </div>
           {dialogState !== 'downloading' && (
             <button
               onClick={onClose}
-              className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+              className="p-2 text-brand/60 hover:text-brand hover:bg-gray-100 rounded-lg transition-colors"
             >
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -291,7 +291,7 @@ export default function UpdateDialog({
           {/* Version comparison */}
           {versionInfo && (
             <div className="text-center">
-              <p className="text-sm text-gray-600">
+              <p className="text-sm text-brand/80">
                 {t('update.versionCompare', {
                   current: versionInfo.currentVersion,
                   new: versionInfo.version,
@@ -303,10 +303,10 @@ export default function UpdateDialog({
           {/* Changelog */}
           {versionInfo?.body && (
             <div>
-              <h3 className="text-sm font-medium text-gray-900 mb-2">
+              <h3 className="text-sm font-medium text-gray-800 mb-2">
                 {t('update.changelog')}
               </h3>
-              <div className="text-sm text-gray-700 whitespace-pre-wrap max-h-48 overflow-y-auto pr-2">
+              <div className="text-sm text-brand/80 whitespace-pre-wrap max-h-48 overflow-y-auto pr-2">
                 {parseBilingualNotes(versionInfo.body, i18n.language)}
               </div>
             </div>
@@ -316,24 +316,24 @@ export default function UpdateDialog({
           {dialogState === 'downloading' && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-sm">
-                <span className="text-gray-600">{t('update.downloading')}</span>
-                <span className="text-gray-900 font-medium">
+                <span className="text-brand/80">{t('update.downloading')}</span>
+                <span className="text-gray-800 font-medium">
                   {progress.totalSize > 0 ? `${progress.progress}%` : `${formatFileSize(progress.downloaded)}`}
                 </span>
               </div>
-              <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
+              <div className="w-full h-2 bg-white/80 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-green-500 to-green-600 transition-all duration-150"
                   style={{ width: `${Math.max(progress.progress, 2)}%`, minWidth: progress.downloaded > 0 ? '2%' : '0%' }}
                 />
               </div>
               {progress.totalSize > 0 && (
-                <p className="text-xs text-gray-500 text-center">
+                <p className="text-xs text-brand/70 text-center">
                   {formatFileSize(progress.downloaded)} / {formatFileSize(progress.totalSize)}
                 </p>
               )}
               {progress.totalSize === 0 && progress.downloaded > 0 && (
-                <p className="text-xs text-gray-500 text-center">
+                <p className="text-xs text-brand/70 text-center">
                   {t('update.downloaded')} {formatFileSize(progress.downloaded)}
                 </p>
               )}
@@ -349,12 +349,12 @@ export default function UpdateDialog({
         </div>
 
         {/* Footer buttons */}
-        <div className="px-6 py-4 bg-gray-50 border-t border-gray-100 flex justify-center">
+        <div className="px-6 py-4 bg-white/60 backdrop-blur-xl border-t border-gray-100 flex justify-center">
           {/* Available state: Install Now only (user can close via X) */}
           {dialogState === 'available' && (
             <button
               onClick={handleInstall}
-              className="px-8 py-2.5 bg-gradient-to-r from-green-500 to-green-600 text-white text-sm font-medium rounded-lg hover:from-green-600 hover:to-green-700 transition-colors"
+              className="px-8 py-2.5 bg-gradient-to-r from-green-500 to-green-600 text-gray-800 text-sm font-medium rounded-lg hover:from-green-600 hover:to-green-700 transition-colors"
             >
               {t('update.installNow')}
             </button>
@@ -364,7 +364,7 @@ export default function UpdateDialog({
           {dialogState === 'downloading' && (
             <button
               onClick={handleCancelDownload}
-              className="px-8 py-2.5 bg-white border border-gray-200 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition-colors"
+              className="px-8 py-2.5 bg-white/70 border border-gray-1000 text-brand text-sm font-medium rounded-lg hover:bg-gray-200 transition-colors"
             >
               {t('update.cancel')}
             </button>
@@ -374,7 +374,7 @@ export default function UpdateDialog({
           {dialogState === 'error' && (
             <button
               onClick={handleRetry}
-              className="px-8 py-2.5 bg-gradient-to-r from-green-500 to-green-600 text-white text-sm font-medium rounded-lg hover:from-green-600 hover:to-green-700 transition-colors"
+              className="px-8 py-2.5 bg-gradient-to-r from-green-500 to-green-600 text-gray-800 text-sm font-medium rounded-lg hover:from-green-600 hover:to-green-700 transition-colors"
             >
               {t('update.tryAgain')}
             </button>

@@ -16,11 +16,11 @@ export default function AccessibilityModal({ isOpen, onSkip, onAuthorize }: Acce
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-white rounded-2xl p-6 max-w-sm w-full mx-4 shadow-xl">
+      <div className="bg-brand-mint-soft/80 backdrop-blur-xl border border-brand-line/60 rounded-2xl p-6 max-w-sm w-full mx-4 shadow-xl">
         {/* Icon */}
         <div className="flex justify-center mb-4">
-          <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center">
-            <svg className="w-8 h-8 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <div className="w-16 h-16 bg-white/70 rounded-full flex items-center justify-center">
+            <svg className="w-8 h-8 text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -32,15 +32,15 @@ export default function AccessibilityModal({ isOpen, onSkip, onAuthorize }: Acce
         </div>
 
         {/* Title */}
-        <h3 className="text-lg font-semibold text-gray-900 text-center mb-2">
+        <h3 className="text-lg font-semibold text-brand-deep text-center mb-2">
           {t('accessibility.modalTitle')}
         </h3>
 
         {/* Description */}
-        <p className="text-sm text-gray-500 text-center mb-2">
+        <p className="text-sm text-brand/70 text-center mb-2">
           {t('accessibility.modalDescription')}
         </p>
-        <p className="text-xs text-gray-400 text-center mb-4">
+        <p className="text-xs text-brand/60 text-center mb-4">
           {t('accessibility.modalHint')}
         </p>
 
@@ -48,13 +48,13 @@ export default function AccessibilityModal({ isOpen, onSkip, onAuthorize }: Acce
         <div className="flex gap-3">
           <button
             onClick={onSkip}
-            className="flex-1 px-4 py-2.5 bg-gray-100 text-gray-700 rounded-lg font-medium hover:bg-gray-200 transition-colors"
+            className="flex-1 px-4 py-2.5 bg-white/70 text-brand rounded-lg font-medium hover:bg-white/80 transition-colors"
           >
             {t('accessibility.skip')}
           </button>
           <button
             onClick={onAuthorize}
-            className="flex-1 px-4 py-2.5 bg-gray-900 text-white rounded-lg font-medium hover:bg-gray-800 transition-colors"
+            className="flex-1 px-4 py-2.5 bg-brand-mint-soft text-brand-deep rounded-lg font-medium hover:bg-brand-mint/70 transition-colors"
           >
             {t('accessibility.authorize')}
           </button>

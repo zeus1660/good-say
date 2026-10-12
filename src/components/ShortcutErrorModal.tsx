@@ -56,7 +56,7 @@ export default function ShortcutErrorModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="shortcut-error-title"
-        className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 animate-scale-in"
+        className="bg-brand-mint-soft/80 backdrop-blur-xl rounded-2xl shadow-xl w-full max-w-md mx-4 animate-scale-in border border-brand-line/60"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -67,7 +67,7 @@ export default function ShortcutErrorModal({
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
               </svg>
             </div>
-            <h3 id="shortcut-error-title" className="text-base font-semibold text-gray-900">
+            <h3 id="shortcut-error-title" className="text-base font-semibold text-gray-800">
               {t('sceneForm.shortcutErrorTitle')}
             </h3>
           </div>
@@ -75,10 +75,10 @@ export default function ShortcutErrorModal({
 
         {/* Content */}
         <div className="px-6 py-5">
-          <p className="text-sm text-gray-600 leading-relaxed">
+          <p className="text-sm text-brand/80 leading-relaxed">
             {getErrorMessage()}
           </p>
-          <p className="text-sm text-gray-500 mt-3">
+          <p className="text-sm text-brand/70 mt-3">
             {t('sceneForm.shortcutErrorReverted')}
           </p>
         </div>
@@ -88,7 +88,7 @@ export default function ShortcutErrorModal({
           <button
             onClick={onClose}
             autoFocus
-            className="px-5 py-2.5 text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 rounded-lg transition-all duration-200 active:scale-95"
+            className="px-5 py-2.5 text-sm font-medium text-brand-deep bg-brand-mint-soft hover:bg-brand-mint/70 rounded-lg transition-all duration-200 active:scale-95"
           >
             {t('common.confirm')}
           </button>

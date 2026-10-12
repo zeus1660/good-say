@@ -82,7 +82,7 @@ export default function SettingsLlm({ config: _config, onSave: _onSave }: Settin
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="text-gray-500">{t('settings.llm.loading')}</div>
+        <div className="text-brand/70">{t('settings.llm.loading')}</div>
       </div>
     );
   }
@@ -91,8 +91,8 @@ export default function SettingsLlm({ config: _config, onSave: _onSave }: Settin
     <div>
       {/* Header */}
       <div className="mb-6">
-        <h2 className="text-xl font-semibold text-gray-900">{t('settings.llm.title')}</h2>
-        <p className="text-sm text-gray-500 mt-1">{t('settings.llm.subtitle')}</p>
+        <h2 className="text-xl font-semibold text-brand-deep">{t('settings.llm.title')}</h2>
+        <p className="text-sm text-brand/70 mt-1">{t('settings.llm.subtitle')}</p>
       </div>
 
       {/* Provider list */}
@@ -100,7 +100,7 @@ export default function SettingsLlm({ config: _config, onSave: _onSave }: Settin
         {/* Configured providers */}
         {configuredProviders.length > 0 && (
           <div>
-            <h3 className="text-sm font-semibold text-gray-700 mb-3">{t('settings.llm.configuredProviders')}</h3>
+            <h3 className="text-sm font-semibold text-brand/80 mb-3">{t('settings.llm.configuredProviders')}</h3>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
               {configuredProviders.map((provider) => (
                 <ProviderCard
@@ -116,7 +116,7 @@ export default function SettingsLlm({ config: _config, onSave: _onSave }: Settin
 
         {/* Other providers */}
         <div>
-          <h3 className="text-sm font-semibold text-gray-700 mb-3">
+          <h3 className="text-sm font-semibold text-brand/80 mb-3">
             {configuredProviders.length > 0 ? t('settings.llm.otherProviders') : t('settings.llm.selectProvider')}
           </h3>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
@@ -134,7 +134,7 @@ export default function SettingsLlm({ config: _config, onSave: _onSave }: Settin
           {!showAll && hasMoreProviders && (
             <button
               onClick={() => setShowAll(true)}
-              className="mt-3 text-sm text-gray-600 hover:text-gray-900 font-medium"
+              className="mt-3 text-sm text-brand/80 hover:text-brand font-medium"
             >
               {t('settings.llm.showMore')}
             </button>
@@ -142,15 +142,15 @@ export default function SettingsLlm({ config: _config, onSave: _onSave }: Settin
         </div>
 
         {/* Info card */}
-        <div className="p-4 bg-gray-100 border border-gray-200 rounded-xl">
+        <div className="p-4 bg-white/70 border border-gray-1000 rounded-xl">
           <div className="flex items-start">
             <div className="flex-shrink-0">
-              <svg className="w-5 h-5 text-gray-500 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-5 h-5 text-brand/70 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
             </div>
             <div className="ml-3">
-              <p className="text-sm text-gray-700">
+              <p className="text-sm text-brand/80">
                 {t('settings.llm.infoTip')}
               </p>
             </div>
@@ -186,17 +186,17 @@ function ProviderCard({ provider, configured, onClick }: ProviderCardProps) {
       onClick={onClick}
       className={`relative px-3 py-2 rounded-lg border transition-all duration-200 text-left ${
         configured
-          ? 'bg-gray-50 border-gray-300 hover:border-gray-400 hover:shadow-sm'
-          : 'bg-white border-gray-200 hover:border-gray-300 hover:shadow-sm'
+          ? 'bg-brand-mint/20 border-brand-mint/40 hover:border-brand-mint/60 hover:shadow-sm'
+          : 'bg-white/60 backdrop-blur-xl border-gray-100 hover:border-gray-200 hover:shadow-sm'
       }`}
     >
       {/* Label */}
-      <div className="font-semibold text-gray-900 text-sm">{provider.meta.label}</div>
+      <div className="font-semibold text-gray-800 text-sm">{provider.meta.label}</div>
 
       {/* Configured badge */}
       {configured && (
         <div className="absolute top-1.5 right-1.5">
-          <svg className="w-4 h-4 text-gray-500" fill="currentColor" viewBox="0 0 20 20">
+          <svg className="w-4 h-4 text-brand/70" fill="currentColor" viewBox="0 0 20 20">
             <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
           </svg>
         </div>

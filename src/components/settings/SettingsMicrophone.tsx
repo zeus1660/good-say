@@ -101,8 +101,8 @@ export default function SettingsMicrophone({ config, onSave }: SettingsMicrophon
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center py-12">
-        <div className="w-8 h-8 border-2 border-amber-500 border-t-transparent rounded-full animate-spin mb-4"></div>
-        <p className="text-gray-500">{t('microphone.loading')}</p>
+        <div className="w-8 h-8 border-2 border-brand-mint border-t-transparent rounded-full animate-spin mb-4"></div>
+        <p className="text-brand/70">{t('microphone.loading')}</p>
       </div>
     );
   }
@@ -129,13 +129,13 @@ export default function SettingsMicrophone({ config, onSave }: SettingsMicrophon
   if (microphones.length === 0) {
     return (
       <div className="py-8">
-        <div className="bg-gray-50 border border-gray-200 rounded-xl p-6 text-center">
-          <div className="text-gray-400 text-4xl mb-3">🔇</div>
-          <p className="text-gray-500">{t('microphone.noDevice')}</p>
-          <p className="text-gray-400 text-sm mt-2">{t('microphone.noDeviceHint')}</p>
+        <div className="bg-white/60 backdrop-blur-xl border border-gray-100 rounded-xl p-6 text-center">
+          <div className="text-brand/60 text-4xl mb-3">🔇</div>
+          <p className="text-brand/70">{t('microphone.noDevice')}</p>
+          <p className="text-brand/60 text-sm mt-2">{t('microphone.noDeviceHint')}</p>
           <button
             onClick={handleRefresh}
-            className="mt-4 px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors"
+            className="mt-4 px-4 py-2 bg-brand-mint-soft text-brand-deep rounded-lg hover:bg-brand-mint/70 transition-colors"
           >
             {t('microphone.refresh')}
           </button>
@@ -149,12 +149,12 @@ export default function SettingsMicrophone({ config, onSave }: SettingsMicrophon
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h2 className="text-xl font-semibold text-gray-900">{t('microphone.title')}</h2>
-          <p className="text-sm text-gray-500 mt-1">{t('microphone.subtitle')}</p>
+          <h2 className="text-xl font-semibold text-brand-deep">{t('microphone.title')}</h2>
+          <p className="text-sm text-brand/70 mt-1">{t('microphone.subtitle')}</p>
         </div>
         <button
           onClick={handleRefresh}
-          className="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
+          className="p-2 text-brand/70 hover:text-brand hover:bg-gray-100 rounded-lg transition-colors"
           title={t('microphone.refresh')}
         >
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -169,8 +169,8 @@ export default function SettingsMicrophone({ config, onSave }: SettingsMicrophon
         <label
           className={`flex items-center p-4 rounded-xl border border-gray-100 cursor-pointer transition-all duration-200 ${
             selectedMic === ''
-              ? 'bg-gray-100'
-              : 'bg-white hover:bg-gray-50'
+              ? 'bg-white/70'
+              : 'bg-white/60 backdrop-blur-xl hover:bg-gray-100'
           }`}
         >
           <input
@@ -182,15 +182,15 @@ export default function SettingsMicrophone({ config, onSave }: SettingsMicrophon
             className="sr-only"
           />
           <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center mr-4 transition-colors ${
-            selectedMic === '' ? 'border-gray-900' : 'border-gray-300'
+            selectedMic === '' ? 'border-brand-mint' : 'border-gray-200'
           }`}>
             {selectedMic === '' && (
-              <div className="w-2.5 h-2.5 rounded-full bg-gray-900"></div>
+              <div className="w-2.5 h-2.5 rounded-full bg-brand-mint"></div>
             )}
           </div>
           <div className="flex-1">
-            <p className="font-medium text-gray-900">{t('microphone.autoFollowSystem')}</p>
-            <p className="text-sm text-gray-500">{t('microphone.autoFollowSystemDesc')}</p>
+            <p className="font-medium text-gray-800">{t('microphone.autoFollowSystem')}</p>
+            <p className="text-sm text-brand/70">{t('microphone.autoFollowSystemDesc')}</p>
           </div>
         </label>
 
@@ -200,8 +200,8 @@ export default function SettingsMicrophone({ config, onSave }: SettingsMicrophon
             key={mic.deviceId}
             className={`flex items-center p-4 rounded-xl border border-gray-100 cursor-pointer transition-all duration-200 ${
               selectedMic === mic.deviceId
-                ? 'bg-gray-100'
-                : 'bg-white hover:bg-gray-50'
+                ? 'bg-white/70'
+                : 'bg-white/60 backdrop-blur-xl hover:bg-gray-100'
             }`}
           >
             <input
@@ -213,16 +213,16 @@ export default function SettingsMicrophone({ config, onSave }: SettingsMicrophon
               className="sr-only"
             />
             <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center mr-4 transition-colors ${
-              selectedMic === mic.deviceId ? 'border-gray-900' : 'border-gray-300'
+              selectedMic === mic.deviceId ? 'border-brand-mint' : 'border-gray-200'
             }`}>
               {selectedMic === mic.deviceId && (
-                <div className="w-2.5 h-2.5 rounded-full bg-gray-900"></div>
+                <div className="w-2.5 h-2.5 rounded-full bg-brand-mint"></div>
               )}
             </div>
             <div className="flex-1">
-              <p className="font-medium text-gray-900">{mic.label}</p>
+              <p className="font-medium text-gray-800">{mic.label}</p>
             </div>
-            <div className="text-gray-400">
+            <div className="text-brand/60">
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
               </svg>
@@ -233,9 +233,9 @@ export default function SettingsMicrophone({ config, onSave }: SettingsMicrophon
 
       {/* Selected info */}
       {selectedMic && (
-        <div className="mt-6 p-4 bg-gray-50 rounded-xl">
-          <p className="text-sm text-gray-600">
-            {t('microphone.selected')}: <span className="font-medium text-gray-900">
+        <div className="mt-6 p-4 bg-white/60 backdrop-blur-xl rounded-xl">
+          <p className="text-sm text-brand/80">
+            {t('microphone.selected')}: <span className="font-medium text-gray-800">
               {microphones.find(m => m.deviceId === selectedMic)?.label || t('microphone.unknownDevice')}
             </span>
           </p>
@@ -243,7 +243,7 @@ export default function SettingsMicrophone({ config, onSave }: SettingsMicrophon
       )}
 
       {/* Hint */}
-      <p className="mt-4 text-xs text-gray-400">
+      <p className="mt-4 text-xs text-brand/60">
         {t('microphone.tip')}
       </p>
     </div>

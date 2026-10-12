@@ -392,7 +392,7 @@ export default function ModelConfigPanel({
   if (loading) {
     return (
       <div className="min-h-[400px] flex items-center justify-center">
-        <div className="text-gray-500">{t('models.loading')}</div>
+        <div className="text-brand/70">{t('models.loading')}</div>
       </div>
     );
   }
@@ -400,36 +400,39 @@ export default function ModelConfigPanel({
   return (
     <div className="min-h-[400px] space-y-6">
       {/* Page Header */}
-      <div className="mb-6">
-        <h1 className="text-xl font-semibold text-gray-900 mb-2">{t('modelConfig.title')}</h1>
-        <p className="text-sm text-gray-600">{t('modelConfig.subtitle')}</p>
+      <div className="mb-6 flex items-center gap-3">
+        <img src="/logo.png" alt="" className="w-9 h-9 rounded-lg object-contain shrink-0" />
+        <div>
+          <h1 className="text-xl font-semibold text-brand-deep mb-2">{t('modelConfig.title')}</h1>
+          <p className="text-sm text-brand/80">{t('modelConfig.subtitle')}</p>
+        </div>
       </div>
 
       {/* Section 1: ASR Models - Voice to Text */}
-      <section className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-visible">
-        <div className="px-5 py-4 bg-gray-50/50 border-b border-gray-100">
+      <section className="bg-white/60 backdrop-blur-xl rounded-2xl border border-gray-100 shadow-sm overflow-visible">
+        <div className="px-5 py-4 bg-white/60 backdrop-blur-xl border-b border-gray-100">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-gray-100 text-gray-500">
+              <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-white/70 text-brand/70">
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
                 </svg>
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold text-gray-900">{t('modelConfig.asrTitle')}</h2>
+                  <h2 className="text-sm font-semibold text-gray-800">{t('modelConfig.asrTitle')}</h2>
                   {hasDownloadedAsr ? (
                     <>
-                      <span className="flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-gray-700 text-white rounded-full">
+                      <span className="flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-brand-mint-soft text-brand-deep rounded-full">
                         <CheckIcon className="w-3 h-3" />
                         {t('models.ready')}
                       </span>
                       {/* Info icon with hover tooltip */}
                       <div className="relative group">
-                        <Info className="w-4 h-4 text-gray-400 cursor-help" />
+                        <Info className="w-4 h-4 text-brand/60 cursor-help" />
                         <div className="absolute top-full left-0 z-50 pt-1 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200">
-                          <div className="w-72 bg-white rounded-lg shadow-lg border border-gray-200 p-3 text-xs">
-                            <p className="font-medium text-gray-900 mb-2">{t('modelConfig.asrMoreModelsInfo')}</p>
+                          <div className="w-72 bg-brand-mint-soft/80 backdrop-blur-xl rounded-lg shadow-lg border border-brand-line/60 p-3 text-xs">
+                            <p className="font-medium text-gray-800 mb-2">{t('modelConfig.asrMoreModelsInfo')}</p>
                             <div className="space-y-1 mb-2">
                               <button
                                 onClick={() => openUrl('https://modelscope.cn/profile/voconly')}
@@ -444,8 +447,8 @@ export default function ModelConfigPanel({
                                 HuggingFace
                               </button>
                             </div>
-                            <div className="border-t border-gray-200 pt-2 mt-2">
-                              <p className="text-gray-500">{t('modelConfig.asrDownloadHint')}</p>
+                            <div className="border-t border-gray-100 pt-2 mt-2">
+                              <p className="text-brand/70">{t('modelConfig.asrDownloadHint')}</p>
                             </div>
                           </div>
                         </div>
@@ -457,13 +460,13 @@ export default function ModelConfigPanel({
                     </span>
                   )}
                 </div>
-                <p className="text-sm text-gray-500 mt-0.5">{t('modelConfig.asrSubtitle')}</p>
+                <p className="text-sm text-brand/70 mt-0.5">{t('modelConfig.asrSubtitle')}</p>
               </div>
             </div>
             {/* Custom model directories button */}
             <button
               onClick={() => setShowCustomDirModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-600 bg-gray-100 border border-gray-200 rounded-lg hover:bg-gray-200 hover:text-gray-700 transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-brand bg-white/70 border border-gray-1000 rounded-lg hover:bg-gray-200 hover:text-brand transition-colors"
               title={t('modelConfig.customDirManageHint')}
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -477,8 +480,8 @@ export default function ModelConfigPanel({
         <div className="p-5">
           {/* Warning for no ASR */}
           {!hasDownloadedAsr && (
-            <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg mb-4">
-              <p className="text-sm text-amber-800">{t('modelConfig.asrRequired')}</p>
+            <div className="p-3 bg-brand-bg border border-brand-line rounded-lg mb-4">
+              <p className="text-sm text-brand">{t('modelConfig.asrRequired')}</p>
             </div>
           )}
 
@@ -498,26 +501,26 @@ export default function ModelConfigPanel({
       </section>
 
       {/* Section 2: Downloaded Model Files Management */}
-      <section className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-visible">
-        <div className="px-5 py-4 bg-gray-50/50 border-b border-gray-100">
+      <section className="bg-white/60 backdrop-blur-xl rounded-2xl border border-gray-100 shadow-sm overflow-visible">
+        <div className="px-5 py-4 bg-white/60 backdrop-blur-xl border-b border-gray-100">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-gray-100 text-gray-500">
+              <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-white/70 text-brand/70">
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                 </svg>
               </div>
               <div>
-                <h2 className="text-sm font-semibold text-gray-900">{t('modelConfig.downloadedModelsTitle')}</h2>
-                <p className="text-sm text-gray-500 mt-0.5">{t('modelConfig.downloadedModelsSubtitle')}</p>
+                <h2 className="text-sm font-semibold text-gray-800">{t('modelConfig.downloadedModelsTitle')}</h2>
+                <p className="text-sm text-brand/70 mt-0.5">{t('modelConfig.downloadedModelsSubtitle')}</p>
               </div>
             </div>
             {downloadedModels.length > 0 && (
               <div className="flex items-center gap-2">
-                <span className="text-xs text-gray-500">{t('modelConfig.totalModelsSize', { size: formatBytes(totalDownloadedSize) })}</span>
+                <span className="text-xs text-brand/70">{t('modelConfig.totalModelsSize', { size: formatBytes(totalDownloadedSize) })}</span>
                 <button
                   onClick={() => openModelsDirectory()}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-600 bg-gray-100 border border-gray-200 rounded-lg hover:bg-gray-200 hover:text-gray-700 transition-colors"
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-brand bg-white/70 border border-gray-1000 rounded-lg hover:bg-gray-200 hover:text-brand transition-colors"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
@@ -531,33 +534,33 @@ export default function ModelConfigPanel({
 
         <div className="p-5">
           {downloadedModels.length === 0 ? (
-            <div className="text-center py-10 text-gray-400">
-              <svg className="w-10 h-10 mx-auto mb-2 text-gray-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="text-center py-10 text-brand/60">
+              <svg className="w-10 h-10 mx-auto mb-2 text-brand/60" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-2-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
               </svg>
               <p className="text-sm">{t('modelConfig.noDownloadedModels')}</p>
-              <p className="text-xs text-gray-400 mt-1">{t('modelConfig.downloadModelsHint')}</p>
+              <p className="text-xs text-brand/60 mt-1">{t('modelConfig.downloadModelsHint')}</p>
             </div>
           ) : (
             <div className="space-y-2">
               {downloadedModels.map((model) => (
                 <div
                   key={model.filename}
-                  className="flex items-center gap-3 px-3 py-2.5 bg-gray-50 rounded-lg group hover:bg-gray-100 transition-colors"
+                  className="flex items-center gap-3 px-3 py-2.5 bg-white/60 backdrop-blur-xl rounded-lg group hover:bg-gray-100 transition-colors"
                 >
-                  <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-gray-200 flex-shrink-0">
-                    <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-white/60 backdrop-blur-xl border border-gray-100 flex-shrink-0">
+                    <svg className="w-4 h-4 text-brand/60" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                     </svg>
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-gray-800 font-medium truncate" title={model.filename}>{model.filename}</p>
-                    <p className="text-xs text-gray-400">{formatBytes(model.sizeBytes)} · {model.modifiedAt}</p>
+                    <p className="text-xs text-brand/60">{formatBytes(model.sizeBytes)} · {model.modifiedAt}</p>
                   </div>
                   <div className="flex items-center gap-1 flex-shrink-0">
                     <button
                       onClick={() => openDownloadedModel(model.filename)}
-                      className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-gray-600 bg-white border border-gray-200 rounded-lg hover:bg-gray-100 hover:text-gray-700 transition-colors"
+                      className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-brand bg-white/60 backdrop-blur-xl border border-gray-1000 rounded-lg hover:bg-gray-100 hover:text-brand transition-colors"
                       title={t('modelConfig.openInFinder')}
                     >
                       <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -567,7 +570,7 @@ export default function ModelConfigPanel({
                     </button>
                     <button
                       onClick={() => setDeleteTarget(model.filename)}
-                      className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-500 bg-white border border-red-200 rounded-lg hover:bg-red-50 hover:text-red-600 transition-colors"
+                      className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-500 bg-white/60 backdrop-blur-xl border border-red-200 rounded-lg hover:bg-red-50 hover:text-red-600 transition-colors"
                       title={t('modelConfig.deleteModelFile')}
                     >
                       <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -597,13 +600,13 @@ export default function ModelConfigPanel({
       {/* Custom Directory Management Modal */}
       {showCustomDirModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 overflow-hidden min-h-[320px] flex flex-col">
+          <div className="bg-brand-mint-soft/80 backdrop-blur-xl rounded-2xl shadow-xl w-full max-w-md mx-4 overflow-hidden min-h-[320px] flex flex-col border border-brand-line/60">
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
-              <h3 className="text-base font-semibold text-gray-900">{t('modelConfig.customDirModalTitle')}</h3>
+              <h3 className="text-base font-semibold text-gray-800">{t('modelConfig.customDirModalTitle')}</h3>
               <button
                 onClick={() => setShowCustomDirModal(false)}
-                className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+                className="p-1.5 text-brand/60 hover:text-brand hover:bg-gray-100 rounded-lg transition-colors"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -613,12 +616,12 @@ export default function ModelConfigPanel({
 
             {/* Content */}
             <div className="px-4 py-3 flex-1">
-              <p className="text-sm text-gray-500 mb-3">{t('modelConfig.customDirModalDesc')}</p>
+              <p className="text-sm text-brand/70 mb-3">{t('modelConfig.customDirModalDesc')}</p>
 
               {/* Add button */}
               <button
                 onClick={handleImportCustomDir}
-                className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-gray-100 text-sm text-gray-600 hover:bg-gray-200 hover:text-gray-700 transition-colors"
+                className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-white/70 text-sm text-brand/80 hover:bg-gray-200 hover:text-brand transition-colors"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -629,8 +632,8 @@ export default function ModelConfigPanel({
               {/* Directory list */}
               <div className="mt-3">
                 {customDirs.length === 0 ? (
-                  <div className="text-center py-10 text-gray-400">
-                    <svg className="w-10 h-10 mx-auto mb-2 text-gray-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <div className="text-center py-10 text-brand/60">
+                    <svg className="w-10 h-10 mx-auto mb-2 text-brand/60" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                     </svg>
                     <p className="text-sm">{t('modelConfig.noCustomDirs')}</p>
@@ -640,15 +643,15 @@ export default function ModelConfigPanel({
                     {customDirs.map((dirPath) => (
                       <div
                         key={dirPath}
-                        className="flex items-center gap-2 px-3 py-2 bg-gray-50 rounded-lg group hover:bg-gray-100 transition-colors"
+                        className="flex items-center gap-2 px-3 py-2 bg-white/60 backdrop-blur-xl rounded-lg group hover:bg-gray-100 transition-colors"
                       >
-                        <svg className="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg className="w-4 h-4 text-brand/60 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                         </svg>
-                        <span className="flex-1 text-sm text-gray-700 truncate" title={dirPath}>{dirPath}</span>
+                        <span className="flex-1 text-sm text-brand/80 truncate" title={dirPath}>{dirPath}</span>
                         <button
                           onClick={() => handleRemoveCustomDir(dirPath)}
-                          className="p-1 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
+                          className="p-1 text-brand/60 hover:text-red-400 hover:bg-red-500/10 rounded transition-colors"
                           title={t('modelConfig.removeCustomDir')}
                         >
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -666,7 +669,7 @@ export default function ModelConfigPanel({
             <div className="px-4 py-3 border-t border-gray-100 flex justify-center">
               <button
                 onClick={() => setShowCustomDirModal(false)}
-                className="px-8 py-2 bg-gray-900 text-white text-sm rounded-lg font-medium hover:bg-gray-800 transition-colors"
+                className="px-8 py-2 bg-brand-mint-soft text-brand-deep text-sm rounded-lg font-medium hover:bg-brand-mint/70 transition-colors"
               >
                 {t('common.close')}
               </button>

@@ -38,8 +38,8 @@ export const DEFAULT_BRAND_CONFIG: BrandConfig = {
   website: '',
   copyrightName: '妙话·GoodSay',
   attribution: {
-    zh: '妙话·GoodSay v0.0.1 · 基于开源项目 Voconly · 保留原作者 老幸.AI 的 MIT 版权声明 · 不允许二次开发',
-    en: 'Miaohua · GoodSay v0.0.1 · Based on open-source Voconly · MIT license retained to original author 老幸.AI · Secondary development not permitted',
+    zh: '妙话·GoodSay v1.0.0 · 基于开源项目 Voconly · 保留原作者 老幸.AI 的 MIT 版权声明 · 不允许二次开发',
+    en: 'Miaohua · GoodSay v1.0.0 · Based on open-source Voconly · MIT license retained to original author 老幸.AI · Secondary development not permitted',
   },
   acknowledgment: {
     zh: '感谢 老幸.AI 与开源社区的贡献',
@@ -51,12 +51,15 @@ export const DEFAULT_BRAND_CONFIG: BrandConfig = {
 const BRAND_SERVER_KEY = 'brand.serverUrl';
 const BRAND_CACHE_KEY = 'brand.configCache';
 
-/** 品牌服务器地址（本地持久化，空表示未启用远程下发） */
+/** 默认品牌服务器地址（本机开发环境；生产环境在此改为正式服务器地址） */
+export const DEFAULT_BRAND_SERVER_URL = 'http://127.0.0.1:8000';
+
+/** 品牌服务器地址（本地持久化覆盖优先；未配置时使用内置默认地址，无需用户填写） */
 export function getBrandServerUrl(): string {
   try {
-    return localStorage.getItem(BRAND_SERVER_KEY) ?? '';
+    return localStorage.getItem(BRAND_SERVER_KEY)?.trim() || DEFAULT_BRAND_SERVER_URL;
   } catch {
-    return '';
+    return DEFAULT_BRAND_SERVER_URL;
   }
 }
 
@@ -81,12 +84,27 @@ function readCache(): BrandConfig | null {
   }
 }
 
+/** 兼容服务端字符串/对象两种下发格式：字符串同时作为 zh/en，对象按语言取值 */
+function toBrandText(value: unknown, fallback: BrandText): BrandText {
+  if (typeof value === 'string' && value.trim()) {
+    return { zh: value, en: value };
+  }
+  if (value && typeof value === 'object') {
+    const obj = value as Partial<BrandText>;
+    return {
+      zh: typeof obj.zh === 'string' ? obj.zh : fallback.zh,
+      en: typeof obj.en === 'string' ? obj.en : fallback.en,
+    };
+  }
+  return fallback;
+}
+
 function mergeConfig(data: Partial<BrandConfig>): BrandConfig {
   return {
     ...DEFAULT_BRAND_CONFIG,
     ...data,
-    attribution: { ...DEFAULT_BRAND_CONFIG.attribution, ...(data.attribution ?? {}) },
-    acknowledgment: { ...DEFAULT_BRAND_CONFIG.acknowledgment, ...(data.acknowledgment ?? {}) },
+    attribution: toBrandText(data.attribution, DEFAULT_BRAND_CONFIG.attribution),
+    acknowledgment: toBrandText(data.acknowledgment, DEFAULT_BRAND_CONFIG.acknowledgment),
   };
 }
 
@@ -103,7 +121,7 @@ async function fetchRemote(): Promise<BrandConfig> {
   const timer = setTimeout(() => controller.abort(), 3000);
   try {
     const base = serverUrl.replace(/\/+$/, '');
-    const res = await fetch(`${base}/api/brand-config`, {
+    const res = await fetch(`${base}/api/brand-config/`, {
       signal: controller.signal,
       headers: { Accept: 'application/json' },
     });

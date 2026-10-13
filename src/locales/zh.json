@@ -23,7 +23,8 @@
       "activation": "激活",
       "llm": "LLM",
       "dictionary": "词典",
-      "about": "关于"
+      "about": "关于",
+      "announcement": "公告"
     },
     "system": {
       "title": "系统设置",
@@ -68,7 +69,15 @@
       "subtitle": "管理 LLM 后处理场景使用的提示词预设，可在场景中快速选择",
       "selectPreset": "选择预设",
       "addPreset": "添加预设",
-      "editPrompt": "编辑提示词"
+      "editPrompt": "编辑提示词",
+      "officialPrompts": "官方推荐",
+      "customPrompts": "用户自建",
+      "copyToCustom": "复制到自建",
+      "refresh": "刷新",
+      "resetToFactory": "恢复出厂设置",
+      "officialReadonlyTip": "官方推荐由服务端维护，复制到用户自建后可自由编辑",
+      "copiedToCustom": "已复制到用户自建",
+      "resetFactoryConfirm": "确定要恢复出厂设置吗？将清空全部用户自建预设。"
     },
     "about": {
       "subtitle": "本地语音转文字桌面应用，本地优先的 AI 语音输入助手",
@@ -378,7 +387,9 @@
     "residentModeDisabled": "已关闭常驻模式",
     "modelNotInMemory": "模型未在内存中",
     "modelNotLoaded": "{{name}} 当前未加载到内存",
-    "modelDownloading": "「{{name}}」正在下载中，请稍后再试"
+    "modelDownloading": "「{{name}}」正在下载中，请稍后再试",
+    "networkOnline": "当前已连接网络",
+    "networkOffline": "当前未连接网络"
   },
   "common": {
     "loading": "加载中...",
@@ -752,7 +763,7 @@
     "description": "本地语音转文字工具",
     "github": "",
     "acknowledgments": "致谢",
-    "attribution": "妙话·GoodSay v0.0.1 · 基于开源项目 Voconly · 保留原作者 老幸.AI 的 MIT 版权声明 · 不允许二次开发"
+    "attribution": "妙话·GoodSay v1.0.0 · 基于开源项目 Voconly · 保留原作者 老幸.AI 的 MIT 版权声明 · 不允许二次开发"
   },
   "languages": {
     "auto": "自动检测",

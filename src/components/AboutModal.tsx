@@ -183,7 +183,7 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
                 </span>
               ))}
             </div>
-            <p className="text-xs text-brand/60 mt-2">{t('about.attribution')}</p>
+            <p className="text-xs text-brand/60 mt-2">{about ? about.attribution : DEFAULT_ABOUT_CONFIG.attribution}</p>
           </div>
         </div>
 

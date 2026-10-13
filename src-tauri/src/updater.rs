@@ -16,10 +16,10 @@ use tauri::{Emitter, Manager};
 const DEFAULT_VERSION_URL: &str = "https://drive.google.com/uc?export=download&id=VERSION_FILE_ID";
 
 /// GitHub latest.json URL
-const GITHUB_LATEST_URL: &str = "https://ai.huasi.hs:8000/updates/v{{version}}/latest.json";
+const GITHUB_LATEST_URL: &str = "http://127.0.0.1:8000/updates/v{{version}}/latest.json";
 
 /// Gitee latest.json URL
-const GITEE_LATEST_URL: &str = "https://ai.huasi.hs:8000/updates/v{{version}}/latest.json";
+const GITEE_LATEST_URL: &str = "http://127.0.0.1:8000/updates/v{{version}}/latest.json";
 
 /// 下载取消标志
 static DOWNLOAD_CANCELLED: Lazy<AtomicBool> = Lazy::new(|| AtomicBool::new(false));
@@ -260,13 +260,13 @@ async fn fetch_latest_version_from_api(language: Option<String>) -> Result<Strin
 
     let urls = if is_chinese_user {
         [
-            "https://ai.huasi.hs:8000/api/releases/latest",
-            "https://ai.huasi.hs:8000/api/releases/latest",
+            "http://127.0.0.1:8000/api/releases/latest",
+            "http://127.0.0.1:8000/api/releases/latest",
         ]
     } else {
         [
-            "https://ai.huasi.hs:8000/api/releases/latest",
-            "https://ai.huasi.hs:8000/api/releases/latest",
+            "http://127.0.0.1:8000/api/releases/latest",
+            "http://127.0.0.1:8000/api/releases/latest",
         ]
     };
 

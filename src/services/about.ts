@@ -8,10 +8,16 @@ const log = createLogger('about');
 export interface AboutConfig {
   /** 应用名 */
   appName: string;
-  /** 应用版本（服务端预留；客户端展示始终用本地版本号，不采用此值） */
+  /** 应用版本（服务端下发；设置页「当前版本」优先展示此值，为空则回退本地版本号） */
   appVersion: string;
+  /** 检查更新链接（服务端下发；设置页「检查更新」按钮跳转地址，为空则保留本地检查更新逻辑） */
+  updateUrl: string;
   /** 项目简介 */
   description: string;
+  /** 详细介绍段落（服务端下发，客户端展示详细描述） */
+  detailDescription: string;
+  /** 隐私说明（服务端下发，客户端展示隐私承诺） */
+  privacyNote: string;
   /** 作者 */
   author: string;
   /** 联系邮箱 */
@@ -22,17 +28,24 @@ export interface AboutConfig {
   acknowledgements: string[];
   /** 版权方（展示为 © {year} {copyright}） */
   copyright: string;
+  /** 版权声明小字（致谢下方；优先服务端下发，失败/离线回退本地默认） */
+  attribution: string;
 }
 
 export const DEFAULT_ABOUT_CONFIG: AboutConfig = {
   appName: '妙话·GoodSay',
   appVersion: '',
+  updateUrl: '',
   description: '本地优先的 AI 语音输入助手',
+  detailDescription:
+    '妙话·GoodSay 是一款免费、开源、本地优先的 AI 语音输入助手，完全运行在你的设备上。它将语音在本地转换为文字，并通过 AI 进行润色、翻译、整理和结构化处理，让你在任何应用中用说话代替键盘输入。',
+  privacyNote: '无需上传音频，不依赖云端服务，保护你的隐私。',
   author: 'liu5xin',
   email: 'liu5xin@139.com',
   website: '',
   acknowledgements: ['老幸.AI', 'whisper.cpp', 'Tauri', 'Qwen'],
   copyright: '妙话·GoodSay',
+  attribution: '妙话·GoodSay v1.0.0 · 基于开源项目 Voconly · 保留原作者 老幸.AI 的 MIT 版权声明 · 不允许二次开发',
 };
 
 function mergeConfig(data: Partial<AboutConfig>): AboutConfig {
@@ -56,7 +69,7 @@ async function fetchRemote(): Promise<AboutConfig | null> {
   const timer = setTimeout(() => controller.abort(), 3000);
   try {
     const base = serverUrl.replace(/\/+$/, '');
-    const res = await fetch(`${base}/api/about-config`, {
+    const res = await fetch(`${base}/api/about-config/`, {
       signal: controller.signal,
       headers: { Accept: 'application/json' },
     });

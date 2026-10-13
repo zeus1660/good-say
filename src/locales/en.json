@@ -23,7 +23,8 @@
       "activation": "Activation",
       "llm": "LLM",
       "dictionary": "Dictionary",
-      "about": "About"
+      "about": "About",
+      "announcement": "Announcements"
     },
     "system": {
       "title": "System Settings",
@@ -68,7 +69,15 @@
       "subtitle": "Manage prompt presets for LLM post-processing scenes, quickly selectable in scene settings",
       "selectPreset": "Select Preset",
       "addPreset": "Add Preset",
-      "editPrompt": "Edit Prompt"
+      "editPrompt": "Edit Prompt",
+      "officialPrompts": "Official Presets",
+      "customPrompts": "My Presets",
+      "copyToCustom": "Copy to My Presets",
+      "refresh": "Refresh",
+      "resetToFactory": "Reset to Defaults",
+      "officialReadonlyTip": "Official presets are managed by the server. Copy to My Presets to edit.",
+      "copiedToCustom": "Copied to My Presets",
+      "resetFactoryConfirm": "Reset to factory defaults? This will clear all your custom presets."
     },
     "about": {
       "subtitle": "Local voice-to-text desktop app, a local-first AI voice input assistant",
@@ -378,7 +387,9 @@
     "residentModeDisabled": "Resident mode disabled",
     "modelNotInMemory": "Model not in memory",
     "modelNotLoaded": "{{name}} is not currently loaded in memory",
-    "modelDownloading": "\"{{name}}\" is downloading, please try again later"
+    "modelDownloading": "\"{{name}}\" is downloading, please try again later",
+    "networkOnline": "Network connected",
+    "networkOffline": "Network disconnected"
   },
   "common": {
     "loading": "Loading...",
@@ -724,7 +735,7 @@
     "description": "Local voice-to-text tool",
     "github": "",
     "acknowledgments": "Acknowledgments",
-    "attribution": "Miaohua · GoodSay v0.0.1 · Based on open-source Voconly · MIT license retained to original author 老幸.AI · Secondary development not permitted"
+    "attribution": "Miaohua · GoodSay v1.0.0 · Based on open-source Voconly · MIT license retained to original author 老幸.AI · Secondary development not permitted"
   },
   "languages": {
     "auto": "Auto Detect",

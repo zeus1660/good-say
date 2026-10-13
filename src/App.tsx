@@ -10,10 +10,13 @@ import MemoryPanel from './components/MemoryPanel';
 import HomePanelV2 from './components/HomePanelV2';
 import ProviderPanel from './components/ProviderPanel';
 import FileTranscriptionPanel from './components/FileTranscriptionPanel';
-import { SettingsShortcut, SettingsSystem, SettingsPrompt, SettingsAbout, SettingsDictionary } from './components/settings';
+import { SettingsShortcut, SettingsSystem, SettingsPrompt, SettingsAbout, SettingsDictionary, SettingsAnnouncement } from './components/settings';
 import AboutMenu from './components/AboutMenu';
 import BackgroundDecor from './components/BackgroundDecor';
 import { useToast } from './components/ui/Toast';
+import { checkNetworkStatus } from './services/network';
+import { fetchAboutConfig, type AboutConfig } from './services/about';
+import { fetchAnnouncements, type AnnouncementsResult } from './services/announcement';
 import { loadConfig, saveConfig, loadConfigWithNotice, parseModelId } from './services/config';
 import { subscribeToDownloadProgress, subscribeToDownloadComplete, subscribeToDownloadError, subscribeToDownloadCancelled, type DownloadProgress } from './services/downloader';
   import { updateTrayMenu } from './services/tray';
@@ -145,7 +148,7 @@ const navItems: NavItem[] = [
   { id: 'settings', labelKey: 'nav.settings', icon: <SettingsIcon /> },
 ];
 
-type SettingsTab = 'shortcut' | 'prompt' | 'system' | 'about' | 'activation';
+type SettingsTab = 'shortcut' | 'prompt' | 'system' | 'about' | 'activation' | 'announcement';
 
 function App() {
   const { t, i18n } = useTranslation();
@@ -216,6 +219,24 @@ function App() {
   // 试用剩余语音次数（展示用；强制计数在 Rust 层）
   const [trialRemaining, setTrialRemaining] = useState(TRIAL_MAX_USES);
   const [deviceId, setDeviceId] = useState('');
+
+  // 启动时预拉取服务端配置（公告 / 关于），进入设置页时直接使用缓存，避免二次请求
+  const [bootAnnouncements, setBootAnnouncements] = useState<AnnouncementsResult | null>(null);
+  const [bootAbout, setBootAbout] = useState<AboutConfig | null>(null);
+
+  // Prefetch server config on startup (open client -> request server link)
+  useEffect(() => {
+    let mounted = true;
+    fetchAnnouncements().then((result) => {
+      if (mounted) setBootAnnouncements(result);
+    });
+    fetchAboutConfig().then((cfg) => {
+      if (mounted) setBootAbout(cfg);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // Check microphone permission - called after tutorial is complete or if tutorial was already completed
   const checkMicPermission = useCallback(async () => {
@@ -1672,6 +1693,13 @@ function App() {
       }
     } else {
       log.info('[HANDLE_SHORTCUT] Starting recording with optimistic UI...');
+      // 网络状态提醒：打开语音输入时提示当前网络连接状态（不阻塞录音启动）
+      void checkNetworkStatus().then((status) => {
+        showToast({
+          type: status === 'online' ? 'success' : 'warning',
+          title: status === 'online' ? t('toast.networkOnline') : t('toast.networkOffline'),
+        });
+      });
       // 1. Immediately show float panel (Optimistic UI)
       // 【修复】传入配置中的 segment_transcribe 值,确保状态指示器正确显示
       showFloatPanelStatus('recording', getSceneDisplayName(scene, t, config?.llmPromptPresets?.customPresets), undefined, {
@@ -1953,6 +1981,7 @@ function App() {
         ),
       },
       { id: 'about', labelKey: 'settings.tabs.about' },
+      { id: 'announcement', labelKey: 'settings.tabs.announcement' },
     ];
 
     return (
@@ -2150,11 +2179,15 @@ function App() {
             )}
             {activeNav === 'settings' && settingsTab === 'about' && (
               <SettingsAbout
+                initialAbout={bootAbout}
                 onUpdateAvailable={(versionInfo) => {
                   setUpdateVersionInfo(versionInfo);
                   setHasUpdate(true);
                 }}
               />
+            )}
+            {activeNav === 'settings' && settingsTab === 'announcement' && (
+              <SettingsAnnouncement initialData={bootAnnouncements} />
             )}
             {activeNav === 'dictionary' && config && (
               <SettingsDictionary

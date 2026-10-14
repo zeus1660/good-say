@@ -22,7 +22,7 @@ export interface ActivateResult {
  * 激活服务器 API 基地址（前端展示/参考用，实际请求由 Rust 端发起）。
  * 默认本地开发地址；生产环境请替换为 HTTPS 域名，例如 https://api.example.com
  */
-export const ACTIVATION_API_BASE_URL = 'http://127.0.0.1:8000';
+export const ACTIVATION_API_BASE_URL = 'https://www.good-say.com';
 
 /** 激活码归一化：trim + 大写 + 去除连字符与空格（与服务端保持一致） */
 export function normalizeCode(raw: string): string {

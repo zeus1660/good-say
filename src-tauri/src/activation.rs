@@ -11,7 +11,7 @@ use crate::paths::user_data_dir;
 
 /// 激活服务器 API 基地址。
 /// 默认本地开发地址；**生产环境请替换为 HTTPS 域名**，例如 `https://api.example.com`
-const API_BASE_URL: &str = "http://127.0.0.1:8000";
+const API_BASE_URL: &str = "https://www.good-say.com";
 
 /// 激活接口路径
 const ACTIVATE_PATH: &str = "/api/activate/";

@@ -52,7 +52,7 @@ const BRAND_SERVER_KEY = 'brand.serverUrl';
 const BRAND_CACHE_KEY = 'brand.configCache';
 
 /** 默认品牌服务器地址（本机开发环境；生产环境在此改为正式服务器地址） */
-export const DEFAULT_BRAND_SERVER_URL = 'http://127.0.0.1:8000';
+export const DEFAULT_BRAND_SERVER_URL = 'https://www.good-say.com';
 
 /** 品牌服务器地址（本地持久化覆盖优先；未配置时使用内置默认地址，无需用户填写） */
 export function getBrandServerUrl(): string {

@@ -46,17 +46,17 @@ export default function SettingsAbout({ onUpdateAvailable, initialAbout }: Setti
       });
   }, []);
 
-  // Fetch server about config on mount（仅独立使用、未传入缓存时自拉取）
+  // Fetch server about config on mount（每次进入设置-关于页都重拉最新；
+  // initialAbout 启动快照仅作首屏占位，拉取成功才覆盖）
   useEffect(() => {
-    if (initialAbout !== undefined) return;
     let mounted = true;
     fetchAboutConfig().then((cfg) => {
-      if (mounted) setAbout(cfg);
+      if (mounted && cfg) setAbout(cfg);
     });
     return () => {
       mounted = false;
     };
-  }, [initialAbout]);
+  }, []);
 
   const handleCheckUpdate = async () => {
     setCheckingUpdate(true);

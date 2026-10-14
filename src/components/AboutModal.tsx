@@ -49,6 +49,9 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  // 版本号：服务端下发 appVersion 优先，未下发/失败回退本地版本
+  const displayVersion = about?.appVersion?.trim() || version || '';
+
   // 官网地址：优先服务端关于配置，回退品牌配置
   const website = about ? about.website : brand.website;
 
@@ -193,8 +196,8 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
             <p className="text-xs text-brand/60">
               &copy; {new Date().getFullYear()} {about ? about.copyright : '妙话·GoodSay'}
             </p>
-            {version && version !== 'unknown' && (
-              <span className="text-xs text-brand/40">· v{version}</span>
+            {displayVersion && displayVersion !== 'unknown' && (
+              <span className="text-xs text-brand/40">· v{displayVersion}</span>
             )}
           </div>
         </div>

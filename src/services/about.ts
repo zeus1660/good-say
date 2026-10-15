@@ -5,6 +5,9 @@ import { getBrandServerUrl } from './brand';
 
 const log = createLogger('about');
 
+/** 关于配置本地缓存键：最后一次成功从服务端下发的配置，失败时优先回退缓存而非硬编码 */
+const ABOUT_CACHE_KEY = 'about.configCache';
+
 export interface AboutConfig {
   /** 应用名 */
   appName: string;
@@ -58,11 +61,22 @@ function mergeConfig(data: Partial<AboutConfig>): AboutConfig {
   };
 }
 
+/** 读取本地缓存的关于配置（上一次成功下发），无缓存或解析失败返回 null */
+function readCache(): AboutConfig | null {
+  try {
+    const raw = localStorage.getItem(ABOUT_CACHE_KEY);
+    if (!raw) return null;
+    return mergeConfig(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
 async function fetchRemote(): Promise<AboutConfig | null> {
   const serverUrl = getBrandServerUrl();
   if (!serverUrl) {
-    // 未启用远程下发：直接走本地默认
-    return null;
+    // 未启用远程下发：优先回退上次成功下发的缓存，无缓存才走本地默认
+    return readCache() ?? null;
   }
 
   const controller = new AbortController();
@@ -77,11 +91,18 @@ async function fetchRemote(): Promise<AboutConfig | null> {
       throw new Error(`HTTP ${res.status}`);
     }
     const data = (await res.json()) as Partial<AboutConfig>;
+    const merged = mergeConfig(data);
+    try {
+      // 成功后持久化：后续离线/失败时优先回退本次成功下发的内容
+      localStorage.setItem(ABOUT_CACHE_KEY, JSON.stringify(merged));
+    } catch {
+      /* 缓存失败不影响使用 */
+    }
     log.info('About config loaded from server: ' + serverUrl);
-    return mergeConfig(data);
+    return merged;
   } catch (err) {
-    log.warn('About config fetch failed, use local default: ' + String(err));
-    return null;
+    log.warn('About config fetch failed, use cache/default: ' + String(err));
+    return readCache() ?? null;
   } finally {
     clearTimeout(timer);
   }

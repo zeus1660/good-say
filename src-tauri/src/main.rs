@@ -2236,6 +2236,7 @@ fn main() {
             activation::save_activation_state,
             activation::clear_activation_state,
             activation::activate_online,
+            activation::verify_activation,
             // 试用模式命令
             activation::get_trial_state,
             activation::enter_trial,

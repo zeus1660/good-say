@@ -10,12 +10,30 @@ export interface ActivationState {
   email: string;
   device_id: string;
   activated_at: string;
+  /** 服务端签发的激活凭证（旧版本数据可能缺失，缺省空串） */
+  token?: string;
+  /** 凭证有效期（ISO 8601，服务端签发） */
+  expires_at?: string;
+  /** 最近一次成功验活时间（unix 秒字符串，本地记录） */
+  last_verified_at?: string;
 }
 
 /** 激活服务器统一响应体（与 Rust activation::ActivateResult 对齐） */
 export interface ActivateResult {
   ok: boolean;
   message: string;
+  /** 服务端签发的激活凭证（新协议返回，缺省空串以兼容旧响应） */
+  token?: string;
+  /** 凭证有效期（ISO 8601，服务端签发） */
+  expires_at?: string;
+}
+
+/** 验活结果（与 Rust activation::VerifyResult 对齐） */
+export interface VerifyResult {
+  ok: boolean;
+  message: string;
+  /** valid=服务端验活通过；offline_grace=离线宽限放行；其余为失效原因 */
+  reason: string;
 }
 
 /**
@@ -52,6 +70,11 @@ export function saveActivationState(state: ActivationState): Promise<void> {
 /** 在线激活/续验：POST {code, email, device_id} */
 export function activateOnline(code: string, email: string, deviceId: string): Promise<ActivateResult> {
   return invoke<ActivateResult>('activate_online', { code, email, deviceId });
+}
+
+/** 启动验活：Rust 端携带本地凭证调服务端验活，返回验活结果（valid / offline_grace / 失效原因） */
+export function verifyActivation(): Promise<VerifyResult> {
+  return invoke<VerifyResult>('verify_activation');
 }
 
 /** 试用模式状态（与 Rust activation::TrialState 对齐） */

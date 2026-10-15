@@ -26,7 +26,7 @@ import MemoryErrorDialog from './components/MemoryErrorDialog';
 import PermissionRestartDialog from './components/PermissionRestartDialog';
 import ActivationPage from './components/ActivationPage';
 import ConfirmModal from './components/ui/ConfirmModal';
-import { ensureDeviceId, getActivationState, saveActivationState, activateOnline, getTrialState, enterTrial, clearTrial, deactivate, type ActivationState } from './services/activation';
+import { ensureDeviceId, getActivationState, saveActivationState, verifyActivation, getTrialState, enterTrial, clearTrial, deactivate, type ActivationState, type VerifyResult } from './services/activation';
 import {
   recordPerformance,
   initPerformanceCache,
@@ -372,7 +372,7 @@ function App() {
     checkSignature();
   }, []);
 
-  // 激活门禁初始化：确保设备 ID 并读取本地激活态；已激活则静默续验（失败降级放行，保证离线可用）
+  // 激活门禁初始化：确保设备 ID 并读取本地激活态；已激活则静默凭证验活（网络失败按离线宽限期降级放行）
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -385,13 +385,35 @@ function App() {
         if (!alive) return;
         if (state) {
           setActivationPhase('ok');
-          // 启动静默在线续验一次；失败（含离线）时降级放行
-          activateOnline(state.code, state.email, state.device_id)
-            .then((res) => {
-              if (!res.ok) log.warn(`[Activation] 静默续验未通过: ${res.message}`);
-              else log.info('[Activation] 静默续验通过');
+          // 启动静默凭证验活一次：valid / offline_grace 放行；服务端明确拒绝则清态并回锁
+          verifyActivation()
+            .then((res: VerifyResult) => {
+              if (!alive) return;
+              if (res.ok) {
+                log.info(`[Activation] 验活通过: ${res.reason} (${res.message})`);
+                return;
+              }
+              if (
+                res.reason === 'revoked' ||
+                res.reason === 'expired' ||
+                res.reason === 'device_mismatch' ||
+                res.reason === 'invalid'
+              ) {
+                // Rust 侧已清除本地激活态，这里同步回锁并提示
+                log.warn(`[Activation] 验活未通过（${res.reason}），已清除本地激活态: ${res.message}`);
+                setIsQuotaExhausted(false);
+                setTrialRemaining(TRIAL_MAX_USES);
+                setActivationPhase('locked');
+              } else if (res.reason === 'need_reverify') {
+                log.warn(`[Activation] ${res.message}`);
+              } else if (res.reason === 'offline_expired') {
+                log.warn(`[Activation] ${res.message}`);
+                setActivationPhase('locked');
+              } else {
+                log.warn(`[Activation] 验活未通过: ${res.reason} (${res.message})`);
+              }
             })
-            .catch((err) => log.warn(`[Activation] 静默续验失败（降级放行）: ${err}`));
+            .catch((err) => log.warn(`[Activation] 启动验活失败（降级放行）: ${err}`));
         } else {
           // 未激活：读取试用态；已进入试用且未耗尽 → trial，否则 locked
           try {

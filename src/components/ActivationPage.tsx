@@ -66,6 +66,8 @@ export default function ActivationPage({ deviceId, appName, onActivated, onTrial
           email: normalizedEmail,
           device_id: deviceId,
           activated_at: new Date().toISOString(),
+          token: result.token || '',
+          expires_at: result.expires_at || '',
         });
       } else {
         setError(result.message || '激活失败，请检查激活码与邮箱后重试');

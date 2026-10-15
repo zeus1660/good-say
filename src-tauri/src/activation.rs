@@ -16,6 +16,12 @@ const API_BASE_URL: &str = "https://www.good-say.com";
 /// 激活接口路径
 const ACTIVATE_PATH: &str = "/api/activate/";
 
+/// 激活凭证验活接口路径
+const VERIFY_PATH: &str = "/api/activate/verify/";
+
+/// 离线宽限期（天）：上次成功验活后允许离线使用的天数
+const GRACE_PERIOD_DAYS: i64 = 7;
+
 /// 本地持久化的激活态（激活成功后写入）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ActivationState {
@@ -27,6 +33,15 @@ pub struct ActivationState {
     pub device_id: String,
     /// 激活时间（ISO 8601，本地生成）
     pub activated_at: String,
+    /// 服务端签发的激活凭证（旧版本数据无此字段，缺省为空串）
+    #[serde(default)]
+    pub token: String,
+    /// 凭证有效期（ISO 8601，服务端签发）
+    #[serde(default)]
+    pub expires_at: String,
+    /// 最近一次成功验活时间（ISO 8601，本地记录；空=尚未验活）
+    #[serde(default)]
+    pub last_verified_at: String,
 }
 
 /// 激活服务器统一响应体
@@ -34,6 +49,12 @@ pub struct ActivationState {
 pub struct ActivateResult {
     pub ok: bool,
     pub message: String,
+    /// 服务端签发的激活凭证（新协议返回，缺省空串以兼容旧响应）
+    #[serde(default)]
+    pub token: String,
+    /// 凭证有效期（ISO 8601，服务端签发）
+    #[serde(default)]
+    pub expires_at: String,
 }
 
 /// 试用模式状态：enabled=已进入试用；used=已使用的语音输入次数（上限 TRIAL_MAX_USES）
@@ -230,4 +251,119 @@ pub async fn activate_online(
     resp.json::<ActivateResult>()
         .await
         .map_err(|e| format!("服务器响应解析失败，请稍后重试。({})", e))
+}
+
+/// 验活结果（与前端 VerifyResult 对齐）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VerifyResult {
+    pub ok: bool,
+    pub message: String,
+    /// valid=服务端验活通过；offline_grace=离线宽限放行；其余为失效原因
+    pub reason: String,
+}
+
+/// 当前 unix 时间戳（秒）
+fn now_unix_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// 网络不可达时的宽限判定：最近一次成功验活在宽限期内 → 放行；否则要求联网验活
+fn grace_result(activation: &ActivationState) -> VerifyResult {
+    if !activation.last_verified_at.is_empty() {
+        if let Ok(last) = activation.last_verified_at.parse::<i64>() {
+            let now = now_unix_seconds();
+            if last > 0 && now.saturating_sub(last) < GRACE_PERIOD_DAYS * 86400 {
+                return VerifyResult {
+                    ok: true,
+                    message: format!("离线宽限期内（{} 天内已验活）", GRACE_PERIOD_DAYS),
+                    reason: "offline_grace".to_string(),
+                };
+            }
+        }
+    }
+    VerifyResult {
+        ok: false,
+        message: "长时间未联网验活，请联网后重新验证激活状态".to_string(),
+        reason: "offline_expired".to_string(),
+    }
+}
+
+/// 启动验活：POST {device_id, token} 到服务端验活接口。
+/// - 服务端验活通过：记录验活时间并放行；
+/// - 网络失败：按离线宽限期降级（宽限内放行，超期要求联网）；
+/// - 服务端明确拒绝（吊销/过期/设备不匹配/凭证无效）：清除本地激活态并返回原因。
+#[tauri::command]
+pub async fn verify_activation() -> Result<VerifyResult, String> {
+    let mut file = load_file()?;
+    let Some(activation) = file.activation.as_mut() else {
+        return Ok(VerifyResult {
+            ok: false,
+            message: "应用未激活".to_string(),
+            reason: "not_activated".to_string(),
+        });
+    };
+
+    if activation.token.is_empty() {
+        // 旧版本激活数据无凭证：无法服务端验活，提示重新激活一次换取凭证
+        return Ok(VerifyResult {
+            ok: false,
+            message: "检测到旧版激活数据，请重新激活一次以获取激活凭证".to_string(),
+            reason: "need_reverify".to_string(),
+        });
+    }
+
+    let url = format!("{}{}", API_BASE_URL, VERIFY_PATH);
+    let client = reqwest::Client::new();
+    let resp = match client
+        .post(&url)
+        .json(&serde_json::json!({
+            "device_id": activation.device_id,
+            "token": activation.token,
+        }))
+        .send()
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => {
+            log::warn!("[Activation] 验活网络失败，进入宽限期判定: {}", e);
+            return Ok(grace_result(activation));
+        }
+    };
+
+    let result = match resp.json::<VerifyResult>().await {
+        Ok(r) => r,
+        Err(e) => {
+            log::warn!("[Activation] 验活响应解析失败，进入宽限期判定: {}", e);
+            return Ok(grace_result(activation));
+        }
+    };
+
+    if result.ok {
+        // 验活通过：记录验活时间（unix 秒）并持久化
+        activation.last_verified_at = now_unix_seconds().to_string();
+        file.activation = Some(activation.clone());
+        if let Err(e) = save_file(&file) {
+            log::warn!("[Activation] 记录验活时间失败: {}", e);
+        }
+        return Ok(VerifyResult {
+            ok: true,
+            message: "激活有效".to_string(),
+            reason: "valid".to_string(),
+        });
+    }
+
+    // 服务端明确拒绝：吊销/过期/设备不匹配/凭证无效 → 清除本地激活态
+    log::warn!(
+        "[Activation] 验活未通过: {} ({})，清除本地激活态",
+        result.message,
+        result.reason
+    );
+    file.activation = None;
+    if let Err(e) = save_file(&file) {
+        log::warn!("[Activation] 清除激活态失败: {}", e);
+    }
+    Ok(result)
 }

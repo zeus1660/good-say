@@ -80,7 +80,7 @@ async function fetchRemote(): Promise<AboutConfig | null> {
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3000);
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
     const base = serverUrl.replace(/\/+$/, '');
     const res = await fetch(`${base}/api/about-config/`, {

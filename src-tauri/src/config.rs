@@ -8,7 +8,7 @@ use crate::backends::{BackendType, LoadStrategy};
 use crate::dictionary::UserDictionary;
 use crate::llm::{LlmConfig, LlmProfile, LlmProviderConfig, LlmProviderInstance, UserPromptPresets};
 use crate::model_manager::ModelManager;
-use crate::paths::{config_file_path, models_dir};
+use crate::paths::{config_file_path, models_dir, user_data_dir};
 use crate::presets::DownloadSourceInfo;
 use std::collections::HashMap;
 
@@ -518,6 +518,73 @@ pub struct AppConfig {
     /// 默认 300 秒（5 分钟），设置为 0 禁用自动卸载
     #[serde(default = "default_asr_idle_timeout")]
     pub asr_idle_timeout_seconds: u64,
+    /// 会议模式配置
+    #[serde(default)]
+    pub meeting: MeetingConfig,
+}
+
+/// 会议模式配置
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeetingConfig {
+    /// 目标翻译语言（如 "zh", "en", "ja"）
+    #[serde(default = "default_meeting_target_language")]
+    pub target_language: String,
+    /// 是否保存会议音频（默认关闭）
+    #[serde(default)]
+    pub save_audio: bool,
+    /// 会议报告生成格式（markdown / plaintext）
+    #[serde(default = "default_meeting_report_format")]
+    pub report_format: String,
+    /// 会议报告自动保存目录（默认 user_data_dir/meeting，与音频落盘目录同风格）
+    #[serde(default = "default_meeting_report_dir")]
+    pub report_dir: String,
+    /// 会议模式默认使用的流式 ASR 模型 ID（catalog 中 capabilities.streaming=true 的模型）
+    /// 未下载或切换失败时回退当前 ASR 模型
+    #[serde(default = "default_meeting_asr_model_id")]
+    pub asr_model_id: String,
+    /// 会议主题（报告元信息，前端可提前编辑并持久化，生成报告时带入模板）
+    #[serde(default)]
+    pub meeting_topic: String,
+    /// 参会人员（报告元信息，前端可提前编辑并持久化，生成报告时带入模板）
+    #[serde(default)]
+    pub meeting_participants: String,
+}
+
+impl Default for MeetingConfig {
+    fn default() -> Self {
+        Self {
+            target_language: default_meeting_target_language(),
+            save_audio: false,
+            report_format: default_meeting_report_format(),
+            report_dir: default_meeting_report_dir(),
+            asr_model_id: default_meeting_asr_model_id(),
+            meeting_topic: String::new(),
+            meeting_participants: String::new(),
+        }
+    }
+}
+
+/// 默认会议目标语言
+fn default_meeting_target_language() -> String {
+    "zh".to_string()
+}
+
+/// 默认会议报告格式
+fn default_meeting_report_format() -> String {
+    "markdown".to_string()
+}
+
+/// 默认会议报告存储目录：user_data_dir/meeting（与音频落盘目录同风格）
+fn default_meeting_report_dir() -> String {
+    user_data_dir()
+        .map(|base| base.join("meeting").to_string_lossy().to_string())
+        .unwrap_or_else(|_| "meeting".to_string())
+}
+
+/// 默认会议流式 ASR 模型 ID（对应 catalog.json 中 capabilities.streaming=true 的模型）
+fn default_meeting_asr_model_id() -> String {
+    "nemotron-3.5-asr-streaming-0.6b".to_string()
 }
 
 /// 默认 ASR 模型闲置超时时间（300 秒 = 5 分钟）
@@ -606,6 +673,7 @@ impl Default for AppConfig {
             llm_models: Vec::new(),
             custom_asr_model_dirs: Vec::new(),
             asr_idle_timeout_seconds: default_asr_idle_timeout(), // 默认 5 分钟
+            meeting: MeetingConfig::default(), // 会议模式默认关闭音频保存
         }
     }
 }

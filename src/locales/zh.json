@@ -8,10 +8,20 @@
     "home": "主页",
     "memory": "历史记录",
     "file": "文件转录",
+    "meeting": "同传翻译",
     "models": "语音模型",
     "provider": "AI 服务",
     "dictionary": "词典",
     "settings": "设置"
+  },
+  "meeting": {
+    "tabs": {
+      "meeting": "会议",
+      "report": "报告",
+      "reportEmpty": "暂无会议报告",
+      "reportEmptyDesc": "结束会议后点击「生成会议总结报告」，报告将在此展示"
+    },
+    "llmMissingHint": "检测到全局 LLM 未配置，译文将显示「未翻译」。请到「AI 服务」页选择服务商、填写 API Key 并保存，完成后再开始会议。"
   },
   "settings": {
     "title": "设置",
@@ -139,6 +149,10 @@
       "low": "低精度",
       "medium": "中精度",
       "high": "高精度"
+    },
+    "scenario": {
+      "streaming": "适合实时同传/会议场景",
+      "nonStreaming": "适合离线/整段转录"
     },
     "descriptions": {
       "whisperTiny": "适合快速测试，速度极快但准确度较低",
@@ -869,5 +883,36 @@
     "zu": "祖鲁语",
     "nb": "书面挪威语",
     "fil": "菲律宾语"
+  },
+  "onboarding": {
+    "meeting": {
+      "title": "同传翻译新手引导",
+      "progress": "第 {{current}} / {{total}} 步",
+      "close": "关闭",
+      "prev": "上一步",
+      "skip": "跳过",
+      "next": "下一步",
+      "done": "完成",
+      "goProvider": "去配置 AI 服务",
+      "goModels": "去下载模型",
+      "backMeeting": "返回同传页",
+      "asrTitle": "先下载语音识别（ASR）模型",
+      "asrDesc": "同传翻译需要本地 ASR 模型把语音转成文字。当前尚未选择 ASR 模型，请先到「语音模型」页下载并选择一个模型（推荐流式模型，可边说话边实时分段转写）。",
+      "welcomeTitle": "配置大语言模型（LLM）",
+      "welcomeDesc": "检测到全局 LLM 尚未配置。同传翻译中，ASR 负责「听写」、LLM 负责「翻译」；没有 LLM，译文会全部显示「未翻译」。",
+      "providerTitle": "在「AI 服务」页完成配置",
+      "providerDesc": "选择左侧高亮的「选择AI服务商」入口，按以下步骤操作：",
+      "providerStep1": "选择服务商（如 DeepSeek、火山方舟 Ark、Ollama 等）",
+      "providerStep2": "填写 API Key（本地 Ollama 可留空）",
+      "providerStep3": "点击「测试连接」，成功后选择模型",
+      "providerStep4": "点击「保存并选择」，即自动启用并设为全局 LLM",
+      "doneTitle": "配置完成！",
+      "doneDesc": "全局 LLM 已就绪，可以开始同传翻译了。",
+      "usageTitle": "开始同传翻译",
+      "usageDesc": "选择已下载的 ASR 模型、设置目标语言，点击「开始会议」开始实时转写与翻译，结束点击「结束会议」。页面为原文/译文双栏：左栏按时间分段显示语音转写，右栏流式显示翻译结果。",
+      "reportTitle": "会议报告与快捷键",
+      "reportDesc": "点击「生成会议总结报告」可汇总会议内容；报告默认保存到应用数据目录下的 meeting 文件夹，可更改存储位置或导出 Markdown。",
+      "shortcutNote": "快捷键：{{shortcut}}（在同传翻译页内可快速开始/停止会议）"
+    }
   }
 }

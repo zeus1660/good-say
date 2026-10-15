@@ -170,10 +170,31 @@ export interface AppConfig {
   userDictionary?: UserDictionary;  // 用户词典
   segmentTranscribe?: boolean;  // 分段转录开关（默认 true）
   previewHeight?: PreviewHeight;  // 预览窗口高度档位（默认 low）
+  /** 会议模式配置段 */
+  meeting?: MeetingConfig;
   tutorialCompleted?: boolean;    // 首次引导是否已完成
+  meetingTutorialCompleted?: boolean;    // 同传翻译新手引导是否已完成
   versionInfoUrl?: string;         // 版本信息 URL（用于自动更新检查）
   /** ASR 模型闲置自动卸载时间（秒），默认 300 秒（5 分钟），设置为 0 禁用自动卸载 */
   asrIdleTimeoutSeconds?: number;
+}
+
+/** 会议模式配置段 */
+export interface MeetingConfig {
+  /** 会议转写/翻译的目标语言（如 zh / en / ja），默认 zh */
+  targetLanguage?: string;
+  /** 是否将会议音频保存到本地（默认 false，音频落盘开关） */
+  saveAudio?: boolean;
+  /** 会议总结报告格式（默认 markdown） */
+  reportFormat?: 'markdown' | 'text';
+  /** 会议报告自动保存目录（默认 user_data_dir/meeting，与音频落盘目录同风格） */
+  reportDir?: string;
+  /** 会议默认使用的流式 ASR 模型 ID（catalog 中 capabilities.streaming=true 的模型） */
+  asrModelId?: string;
+  /** 会议报告元信息：会议主题（会前/会中可提前编辑，生成报告时带入模板） */
+  meetingTopic?: string;
+  /** 会议报告元信息：参会人员（会前/会中可提前编辑，生成报告时带入模板） */
+  meetingParticipants?: string;
 }
 
 // 麦克风设备

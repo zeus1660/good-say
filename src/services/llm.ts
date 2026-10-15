@@ -39,6 +39,8 @@ export interface LlmProcessRequest {
   model?: string;
   /** 可选的温度参数覆盖 */
   temperature?: number;
+  /** 可选的系统提示词（prompt 通道），用于将模板/指令与正文分离 */
+  prompt?: string;
 }
 
 /** LLM 健康检查响应 */
@@ -94,19 +96,18 @@ export async function listModels(): Promise<string[]> {
 /**
  * 处理文本（LLM 后处理）
  * @param text 要处理的文本
- * @param model 可选的模型覆盖
- * @param temperature 可选的温度参数覆盖
+ * @param options 可选参数：model 模型覆盖、temperature 温度覆盖、prompt 系统提示词
  * @returns LLM 处理结果
  */
 export async function processText(
   text: string,
-  model?: string,
-  temperature?: number
+  options?: { model?: string; temperature?: number; prompt?: string }
 ): Promise<LlmResponse> {
   const request: LlmProcessRequest = {
     text,
-    model,
-    temperature,
+    model: options?.model,
+    temperature: options?.temperature,
+    prompt: options?.prompt,
   };
 
   return invoke<LlmResponse>('llm_process_text', { request });
@@ -177,6 +178,52 @@ export async function subscribeToLlmProgress(
     callback(event.payload);
   });
   return unlisten;
+}
+
+/** 流式 LLM 输出的增量分片事件（对应 Rust 端 llm-stream-delta） */
+export interface LlmStreamDeltaEvent {
+  /** 发起请求时传入的 requestId，用于过滤对应请求的分片 */
+  requestId: string;
+  /** 本次增量文本（可为空串） */
+  delta: string;
+  /** 是否该请求已结束 */
+  done: boolean;
+}
+
+/**
+ * 流式处理文本：逐片回调增量译文，全部完成后返回完整响应。
+ * 前端先构造事件监听（按 requestId 过滤），再调用 Rust 命令，
+ * 命令层从流式 Provider 读取 delta 并 emit 事件。
+ */
+export async function processTextStream(
+  text: string,
+  options?: {
+    requestId?: string;
+    prompt?: string;
+    temperature?: number;
+    onDelta?: (delta: string) => void;
+  }
+): Promise<LlmResponse> {
+  const requestId =
+    options?.requestId ?? `stream_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const { listen } = await import('@tauri-apps/api/event');
+  const unlisten = await listen<LlmStreamDeltaEvent>('llm-stream-delta', (event) => {
+    const p = event.payload;
+    if (p.requestId !== requestId) return;
+    if (p.delta) options?.onDelta?.(p.delta);
+  });
+
+  try {
+    const response = await invoke<LlmResponse>('llm_process_text_stream', {
+      request: { text, temperature: options?.temperature },
+      requestId,
+      prompt: options?.prompt ?? null,
+    });
+    return response;
+  } finally {
+    // 命令层成功或失败后都会发 done=true，这里延迟关闭监听避免丢尾部事件
+    setTimeout(() => unlisten(), 500);
+  }
 }
 
 /**
@@ -332,6 +379,7 @@ export default {
   processTextForSceneSimple,
   processTextForSceneWithProgress,
   subscribeToLlmProgress,
+  processTextStream,
   getLlmProfile,
   saveLlmProfile,
   getLlmPromptPresets,

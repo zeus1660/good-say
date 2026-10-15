@@ -101,14 +101,25 @@ interface RustAppConfig {
   maxRecordingDuration?: number;
   segmentTranscribe?: boolean;
   previewHeight?: 'high' | 'medium' | 'low';
+  meeting?: RustMeetingConfig;
   tutorialCompleted?: boolean;
   versionInfoUrl?: string;
   /// ASR 模型闲置自动卸载时间（秒）
   asrIdleTimeoutSeconds?: number;
 }
 
-// ============== Rust LLM 类型 ==============
+// ============== Rust Meeting 类型 ==============
+interface RustMeetingConfig {
+  targetLanguage?: string;
+  saveAudio?: boolean;
+  reportFormat?: 'markdown' | 'text';
+  reportDir?: string;
+  asrModelId?: string;
+  meetingTopic?: string;
+  meetingParticipants?: string;
+}
 
+// ============== Rust LLM 类型 ==============
 type RustLlmProviderType = 'ollama' | 'openai' | 'deepseek' | 'gemini' | 'custom';
 
 interface RustLlmProviderConfig {
@@ -273,6 +284,15 @@ function convertConfigFromRust(rust: RustAppConfig): AppConfig {
     maxRecordingDuration: rust.maxRecordingDuration,
     segmentTranscribe: rust.segmentTranscribe,
     previewHeight: rust.previewHeight,
+    meeting: rust.meeting ? {
+      targetLanguage: rust.meeting.targetLanguage,
+      saveAudio: rust.meeting.saveAudio,
+      reportFormat: rust.meeting.reportFormat,
+      reportDir: rust.meeting.reportDir,
+      asrModelId: rust.meeting.asrModelId,
+      meetingTopic: rust.meeting.meetingTopic ?? '',
+      meetingParticipants: rust.meeting.meetingParticipants ?? '',
+    } : undefined,
     tutorialCompleted: rust.tutorialCompleted,
     versionInfoUrl: rust.versionInfoUrl,
     // ASR 模型闲置自动卸载时间
@@ -321,6 +341,15 @@ function convertConfigToRust(config: AppConfig): RustAppConfig {
     maxRecordingDuration: config.maxRecordingDuration,
     segmentTranscribe: config.segmentTranscribe ?? true,
     previewHeight: config.previewHeight,
+    meeting: config.meeting ? {
+      targetLanguage: config.meeting.targetLanguage ?? 'zh',
+      saveAudio: config.meeting.saveAudio ?? false,
+      reportFormat: config.meeting.reportFormat ?? 'markdown',
+      reportDir: config.meeting.reportDir,
+      asrModelId: config.meeting.asrModelId,
+      meetingTopic: config.meeting.meetingTopic ?? '',
+      meetingParticipants: config.meeting.meetingParticipants ?? '',
+    } : undefined,
     tutorialCompleted: config.tutorialCompleted,
     versionInfoUrl: config.versionInfoUrl,
     // ASR 模型闲置自动卸载时间

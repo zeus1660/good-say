@@ -1,0 +1,505 @@
+/**
+ * 会议模式服务（P1 同声传译）
+ *
+ * 职责：
+ * - 编排「后端会议会话（meeting.rs） + VAD 录音 + 流式 ASR 分段」的完整生命周期
+ * - 维护前端会议会话状态（segments 原文、translations 译文、目标语言）
+ * - 会议默认选用流式 ASR 模型（catalog capabilities.streaming=true，如
+ *   nemotron-3.5-asr-streaming-0.6b / parakeet-unified-en-0.6b），未下载或
+ *   切换失败时回退当前模型（asrFallback 标记）
+ * - 分段到达立即触发翻译（去掉 P0 的 debounce），复用 translate 提示词预设 +
+ *   LLM 流式输出（processTextStream，逐 token 增量写入译文）
+ * - 会议报告：复用 meetingSecretary 提示词预设生成 Markdown 总结
+ *
+ * 事件协议（与 src-tauri/src/meeting.rs / audio/capture.rs 对齐）：
+ * - start_meeting_recording / stop_meeting_recording 命令
+ * - meeting-segment 事件（后端在 capture.rs Final 分支广播）
+ * - llm-stream-delta 事件（后端命令 llm_process_text_stream 转发流式译文）
+ */
+import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { getLlmPromptPresets, processText, processTextStream } from './llm';
+import { startVadRecording, stopVadRecording, setStreamingMode } from './audio';
+import { switchAsrModel } from './whisper';
+import { getAsrModelList, loadConfig, saveConfig } from './config';
+import { getFullModelId } from '../types';
+import { createLogger } from './log';
+
+const log = createLogger('Meeting');
+
+/** 后端 StreamFinalEvent 对应结构（capture.rs StreamingFinalEvent，Rust 侧 serde 为 camelCase） */
+export interface MeetingSegment {
+  segmentIndex: number;
+  version: number;
+  text: string;
+  startMs: number;
+  endMs: number;
+}
+
+/** 会议转写结果（Rust stop_meeting_recording 返回，serde 为 camelCase） */
+export interface MeetingTranscript {
+  segments: MeetingSegment[];
+  startedAtMs: number;
+  endedAtMs: number;
+  durationMs: number;
+  audioPath: string | null;
+}
+
+/** 前端会议会话状态（可订阅） */
+export interface MeetingSessionState {
+  active: boolean;
+  /** 原文分段（按 segment_index 顺序） */
+  segments: MeetingSegment[];
+  /** 分段译文：segment_index -> 译文 */
+  translations: Record<number, string>;
+  /** 正在流式翻译中的分段 index（用于 UI 流式动效） */
+  translating: number[];
+  /** 翻译失败（流式+非流式均失败）的分段 index，UI 提供点击重试 */
+  failed: number[];
+  /** 会议实际使用的 ASR 模型全 ID（流式模型） */
+  activeAsrModelId: string | null;
+  /** 流式 ASR 模型不可用/切换失败，已回退当前模型 */
+  asrFallback: boolean;
+  /** 目标语言（如 zh / en / ja） */
+  targetLanguage: string;
+  /** 会议开始时间（epoch ms，前端本地时钟） */
+  startedAt: number | null;
+  /** 停止后生成的报告文本 */
+  report: string | null;
+}
+
+/** 语言代码 -> 显示名（用于翻译指令） */
+const LANGUAGE_NAMES: Record<string, string> = {
+  zh: '简体中文',
+  'zh-CN': '简体中文',
+  en: '英文',
+  ja: '日文',
+  ko: '韩文',
+  fr: '法文',
+  de: '德文',
+  es: '西班牙文',
+};
+
+/** 翻译提示词兜底模板（与 P0 保持一致） */
+const DEFAULT_TRANSLATE_PROMPT =
+  '你是专业翻译，将用户提供的文本翻译成目标语言。只输出翻译结果，不附加任何说明。';
+
+function fmtClock(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+class MeetingService {
+  private state: MeetingSessionState = {
+    active: false,
+    segments: [],
+    translations: {},
+    translating: [],
+    failed: [],
+    activeAsrModelId: null,
+    asrFallback: false,
+    targetLanguage: 'zh',
+    startedAt: null,
+    report: null,
+  };
+
+  private listeners = new Set<(s: MeetingSessionState) => void>();
+  private unlistenSegment: UnlistenFn | null = null;
+  private unlistenStarted: UnlistenFn | null = null;
+  /** 每个分段当前的翻译代次（新版本到达时使旧翻译任务失效） */
+  private translateGens = new Map<number, number>();
+  /** 每个分段当前正在翻译的版本 key（避免同一版本重复触发） */
+  private activeTranslateKeys = new Map<number, string>();
+
+  /** 获取当前会话状态快照 */
+  getState(): MeetingSessionState {
+    return {
+      ...this.state,
+      segments: [...this.state.segments],
+      translations: { ...this.state.translations },
+      translating: [...this.state.translating],
+      failed: [...this.state.failed],
+    };
+  }
+
+  /** 订阅会话状态变化，返回取消订阅函数 */
+  subscribe(cb: (s: MeetingSessionState) => void): () => void {
+    this.listeners.add(cb);
+    cb(this.getState());
+    return () => {
+      this.listeners.delete(cb);
+    };
+  }
+
+  private emit() {
+    const snap = this.getState();
+    this.listeners.forEach((cb) => cb(snap));
+  }
+
+  /**
+   * 开始会议：先注册后端会话与前端事件监听，再启动 VAD 录音。
+   * 试用计数豁免由后端 activation 逻辑处理（会议模式不计入试用）。
+   */
+  async start(targetLanguage: string, saveAudio: boolean): Promise<boolean> {
+    if (this.state.active) {
+      log.warn('start() 已被调用，会议已在录制中');
+      return false;
+    }
+
+    try {
+      // 1. 后端启动会议会话（注册 meeting-segment 累积监听）
+      await invoke('start_meeting_recording', { targetLanguage, saveAudio });
+
+      // 2. 前端监听分段事件，实时更新原文
+      if (this.unlistenSegment) {
+        this.unlistenSegment();
+        this.unlistenSegment = null;
+      }
+      this.unlistenSegment = await listen<MeetingSegment>('meeting-segment', (e) => {
+        const seg = e.payload;
+        if (!seg || typeof seg.text !== 'string') return;
+        const idx = seg.segmentIndex;
+        const existing = this.state.segments.find((s) => s.segmentIndex === idx);
+        if (existing) {
+          // 同 index 新版本（version 递增）覆盖旧文本（当前段仍在定稿）
+          existing.text = seg.text;
+          existing.version = seg.version;
+        } else {
+          // 新 index：Final 落定，固定追加为历史段，永不覆盖
+          this.state.segments.push({
+            segmentIndex: idx,
+            version: seg.version,
+            text: seg.text,
+            startMs: seg.startMs,
+            endMs: seg.endMs,
+          });
+          this.state.segments.sort((a, b) => a.segmentIndex - b.segmentIndex);
+        }
+        this.emit();
+        this.streamTranslate(idx, seg.text, seg.version);
+      });
+
+      this.unlistenStarted = await listen<{ targetLanguage: string }>('meeting-started', () => {
+        // 后端已确认启动（可选回执）
+      });
+
+      // 3. 会议默认选用流式 ASR 模型（catalog capabilities.streaming=true）
+      //    未下载或切换失败时回退当前模型（内部记录 asrFallback 标记）
+      await this.trySelectStreamingAsrModel();
+
+      // 4. 开启流式转写并启动录音
+      this.state.active = true;
+      this.state.targetLanguage = targetLanguage;
+      this.state.startedAt = Date.now();
+      this.state.segments = [];
+      this.state.translations = {};
+      this.state.translating = [];
+      this.state.failed = [];
+      this.state.report = null;
+      this.emit();
+
+      await setStreamingMode(true);
+      // 补传会议场景 ID，Rust start_vad_recording(scene_id 必填) 不再报 missing required key sceneId
+      const ok = await startVadRecording('meeting');
+      if (!ok) {
+        log.error('startVadRecording 失败，会议已进入无录音状态');
+        // 复位后端会议会话（若已启动），避免「会议已在录制中」死锁
+        await invoke('stop_meeting_recording').catch(() => undefined);
+        this.state.active = false;
+        this.emit();
+        return false;
+      }
+      return true;
+    } catch (err) {
+      log.error(`会议启动失败: ${err}`);
+      // 复位后端会议会话（若已启动），避免 session 死锁
+      await invoke('stop_meeting_recording').catch(() => undefined);
+      this.state.active = false;
+      this.emit();
+      return false;
+    }
+  }
+
+  /**
+   * 停止会议：先停录音（flush 最后分段，后端监听仍存活以捕获收尾段），
+   * 再调用后端 stop_meeting_recording 取权威分段清单与时间戳。
+   */
+  async stop(): Promise<MeetingTranscript | null> {
+    if (!this.state.active) {
+      log.warn('stop() 调用时会议未激活');
+      return null;
+    }
+    this.state.active = false;
+    this.emit();
+
+    try {
+      // 1. 停录音，flush 流式 ASR 最后一段（此时 Rust 端 meeting 监听仍生效）
+      await stopVadRecording();
+
+      // 2. 停止后端会话并取权威分段
+      const transcript = await invoke<MeetingTranscript>('stop_meeting_recording');
+      if (transcript && Array.isArray(transcript.segments)) {
+        // 以后端累积结果为准
+        this.state.segments = transcript.segments.map((s) => ({
+          segmentIndex: s.segmentIndex,
+          version: s.version,
+          text: s.text,
+          startMs: s.startMs,
+          endMs: s.endMs,
+        }));
+        this.state.segments.sort((a, b) => a.segmentIndex - b.segmentIndex);
+      }
+
+      // 3. 清理前端监听与翻译任务
+      this.unlistenSegment?.();
+      this.unlistenSegment = null;
+      this.unlistenStarted?.();
+      this.unlistenStarted = null;
+      this.translateGens.clear();
+      this.activeTranslateKeys.clear();
+      this.state.translating = [];
+
+      this.emit();
+      return transcript;
+    } catch (err) {
+      log.error(`会议停止失败: ${err}`);
+      this.emit();
+      return null;
+    }
+  }
+
+  /** 取消会议（不取报告，仅清理后端会话） */
+  async cancel(): Promise<void> {
+    try {
+      await this.stop();
+    } catch {
+      // 忽略
+    }
+  }
+
+  /** 生成会议总结报告（复用 meetingSecretary 提示词预设 + 现有 LLM provider） */
+  async generateReport(topic?: string, participants?: string): Promise<string | null> {
+    try {
+      const segments = this.state.segments;
+      if (segments.length === 0) {
+        log.warn('generateReport: 无分段内容');
+        return null;
+      }
+
+      const presets = await getLlmPromptPresets();
+      const template = presets?.meetingSecretary || '';
+      const body = segments
+        .map((s) => `[${fmtClock(s.startMs)} - ${fmtClock(s.endMs)}] ${s.text.trim()}`)
+        .join('\n');
+
+      // 【报告元信息】把已填写的会议主题/参会人员带入生成模板（作为转录正文前缀），
+      // 让 LLM 在总结时感知元信息并落进报告结构（如标题、参会人段落）。
+      const metaLines: string[] = [];
+      if (topic && topic.trim()) metaLines.push(`会议主题：${topic.trim()}`);
+      if (participants && participants.trim()) metaLines.push(`参会人员：${participants.trim()}`);
+      const metaBlock = metaLines.length > 0 ? `${metaLines.join('\n')}\n\n` : '';
+
+      // prompt 通道：meetingSecretary 模板走 system 提示词，转录正文走 text，LLM 真正参与总结
+      const systemPrompt = template
+        ? template
+        : `请将以下会议转录内容整理为标准会议纪要（Markdown）`;
+      const inputText = metaBlock + body;
+
+      const resp = await processText(inputText, { prompt: systemPrompt });
+      if (!resp.success) {
+        log.error(`报告生成失败: ${resp.error}`);
+        return null;
+      }
+      this.state.report = resp.text;
+      this.emit();
+      return resp.text;
+    } catch (err) {
+      log.error(`报告生成异常: ${err}`);
+      return null;
+    }
+  }
+
+  /**
+   * 分段到达立即翻译（P1 同传：去掉 P0 的 debounce）。
+   * 复用 translate 提示词预设 + LLM 流式输出：
+   * - processTextStream 逐 delta 增量写入 translations[index]，UI 实时流式渲染
+   * - 同一分段新版本到达时，旧翻译任务自动失效（代次检查）
+   * - 流式失败时回退非流式 processText 再试一次
+   */
+  private async streamTranslate(index: number, text: string, version: number) {
+    if (!text || !text.trim()) return;
+
+    const gen = (this.translateGens.get(index) ?? 0) + 1;
+    this.translateGens.set(index, gen);
+
+    const key = `${index}:${version}`;
+    if (this.activeTranslateKeys.get(index) === key) return; // 同一版本已在翻译
+    this.activeTranslateKeys.set(index, key);
+
+    // 新翻译开始：保留旧译文作占位（避免"显示全部→闪掉→再显示全部"闪烁），
+    // 仅清失败标记；新译文完成后原子替换。
+    this.state.failed = this.state.failed.filter((i) => i !== index);
+
+    // 标记正在翻译（UI 流式动效）
+    if (!this.state.translating.includes(index)) {
+      this.state.translating = [...this.state.translating, index];
+    }
+    this.emit();
+
+    try {
+      const presets = await getLlmPromptPresets();
+      const template = presets?.translate || DEFAULT_TRANSLATE_PROMPT;
+      const targetName = LANGUAGE_NAMES[this.state.targetLanguage] || this.state.targetLanguage;
+      // prompt 通道：翻译模板（system 提示词）与正文分离，避免被拼进原文
+      const systemPrompt = template.replace(/英文/g, targetName);
+      const inputText = text.trim();
+
+      // 流式翻译：本地累积新译文。已有旧译文（重译场景）时保留占位不更新 UI，
+      // 完成后原子替换；无旧译文（首次翻译）时流式渲染，保持同传实时性。
+      let accumulated = '';
+      const resp = await processTextStream(inputText, {
+        requestId: `meeting_${index}_${version}`,
+        prompt: systemPrompt,
+        onDelta: (delta) => {
+          if (gen !== this.translateGens.get(index)) return; // 已被新版本取代
+          accumulated += delta;
+          if (!this.state.translations[index]) {
+            this.state.translations[index] = accumulated;
+            this.emit();
+          }
+        },
+      });
+
+      if (gen !== this.translateGens.get(index)) return;
+      if (resp.success && resp.text) {
+        this.state.translations[index] = resp.text.trim();
+        this.state.failed = this.state.failed.filter((i) => i !== index);
+      } else {
+        // 非流式回退：流式通道失败时用非流式 processText 重试一次
+        log.warn(`分段 #${index} 流式翻译失败(${resp.error})，回退非流式重试`);
+        const fallbackResp = await processText(inputText, { prompt: systemPrompt });
+        if (gen !== this.translateGens.get(index)) return;
+        if (fallbackResp.success && fallbackResp.text) {
+          this.state.translations[index] = fallbackResp.text.trim();
+          this.state.failed = this.state.failed.filter((i) => i !== index);
+        } else {
+          log.warn(`分段 #${index} 非流式回退也失败: ${fallbackResp.error}`);
+          // 两路均失败：标记失败供 UI 提供点击重试，并释放活动锁允许重入
+          if (!this.state.failed.includes(index)) {
+            this.state.failed = [...this.state.failed, index];
+          }
+          this.activeTranslateKeys.delete(index);
+        }
+      }
+    } catch (err) {
+      log.warn(`分段 #${index} 翻译异常: ${err}`);
+      // 异常同样释放活动锁，允许用户点击重试
+      this.activeTranslateKeys.delete(index);
+    } finally {
+      // 仅当本代次仍是当前代次时才清除流式标记
+      if (gen === this.translateGens.get(index)) {
+        this.state.translating = this.state.translating.filter((i) => i !== index);
+        this.emit();
+      }
+    }
+  }
+
+  /**
+   * 重试指定分段的翻译（UI「翻译失败 · 点击重试」触发）。
+   * 使用该段最新文本重新走流式翻译链路（失败仍会再次标记）。
+   */
+  async retryTranslate(index: number): Promise<void> {
+    const seg = this.state.segments.find((s) => s.segmentIndex === index);
+    if (!seg) return;
+    // 释放活动锁并复位状态，允许重新进入翻译链路
+    this.activeTranslateKeys.delete(index);
+    this.state.failed = this.state.failed.filter((i) => i !== index);
+    this.state.translating = this.state.translating.filter((i) => i !== index);
+    this.emit();
+    await this.streamTranslate(index, seg.text, seg.version);
+  }
+
+  /**
+   * 会议默认选用流式 ASR 模型（catalog capabilities.streaming=true）。
+   * 目标模型来自 config.meeting.asrModelId：
+   * - 未下载 / 不在 catalog / 非流式模型：直接回退（asrFallback=true）
+   * - 已在用该模型：无需切换
+   * - 切换成功：记录 activeAsrModelId 并同步 config.globalModelConfig
+   * - 切换失败：回退当前模型（asrFallback=true）
+   */
+  async trySelectStreamingAsrModel(): Promise<void> {
+    this.state.activeAsrModelId = null;
+    this.state.asrFallback = false;
+    try {
+      const config = await loadConfig();
+      const targetBaseId = config.meeting?.asrModelId?.trim();
+      if (!targetBaseId) {
+        this.state.asrFallback = true;
+        return;
+      }
+
+      const list = await getAsrModelList();
+      const preset = list.find(
+        (m) => m.preset.id.toLowerCase() === targetBaseId.toLowerCase()
+      );
+      // 目标不存在或非流式模型 -> 回退
+      if (!preset || !preset.preset.supportsStreaming) {
+        log.warn(`会议流式 ASR 模型 ${targetBaseId} 不可用（非流式/不在 catalog），回退当前模型`);
+        this.state.asrFallback = true;
+        return;
+      }
+      // 目标未下载 -> 回退（不自动下载，避免会议启动被拖慢）
+      if (!preset.downloaded || !preset.path) {
+        log.warn(`会议流式 ASR 模型 ${targetBaseId} 未下载，回退当前模型`);
+        this.state.asrFallback = true;
+        return;
+      }
+
+      // 目标全 ID：优先已激活量化 -> 已下载量化 -> catalog 推荐量化
+      const quant =
+        preset.activeQuant ||
+        preset.downloadedQuants?.[0] ||
+        preset.quantVariants.find((v) => v.isRecommended)?.quant ||
+        preset.quantVariants[0]?.quant;
+      const newFullId = quant ? `${preset.preset.id}-${quant}` : preset.preset.id;
+
+      const oldRef = config.globalModelConfig?.asrModel;
+      const oldFullId = oldRef ? getFullModelId(oldRef) : null;
+      if (oldFullId === newFullId) {
+        // 当前已在流式模型上
+        this.state.activeAsrModelId = newFullId;
+        return;
+      }
+
+      log.info(`会议切换 ASR 模型：${oldFullId ?? 'null'} -> ${newFullId}`);
+      const result = await switchAsrModel(oldFullId, newFullId);
+      if (result.success) {
+        await saveConfig({
+          ...config,
+          globalModelConfig: {
+            ...config.globalModelConfig,
+            asrModel: { modelId: preset.preset.id, quantization: quant },
+          },
+        });
+        this.state.activeAsrModelId = newFullId;
+        log.info(`会议流式 ASR 模型已生效：${newFullId}`);
+      } else {
+        log.warn(`会议流式 ASR 模型切换失败(${result.error})，回退当前模型`);
+        this.state.asrFallback = true;
+      }
+    } catch (err) {
+      log.warn(`会议流式 ASR 模型选择异常，回退当前模型: ${err}`);
+      this.state.asrFallback = true;
+    }
+  }
+}
+
+/** 全局单例 */
+export const meetingService = new MeetingService();
+
+/** 便捷订阅函数（组件可直接使用） */
+export function subscribeMeeting(cb: (s: MeetingSessionState) => void): () => void {
+  return meetingService.subscribe(cb);
+}

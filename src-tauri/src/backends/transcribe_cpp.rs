@@ -45,10 +45,10 @@ use std::sync::{Arc, Mutex};
 // transcribe-cpp types
 // Re-export Stream for use in mod.rs trait definition
 pub use transcribe_cpp::Stream;
-use transcribe_cpp::{
-    Backend, Itn, Model, ModelOptions, RunOptions, Session, StreamOptions, StreamText, StreamUpdate,
-    Task,
-};
+// 会议场景需要由 streaming.rs 传入强化 CommitPolicy 的 StreamOptions，
+// 因此将 StreamOptions / StreamText / StreamUpdate 一并 re-export 供 mod.rs trait 使用
+pub use transcribe_cpp::{StreamOptions, StreamText, StreamUpdate};
+use transcribe_cpp::{Backend, Itn, Model, ModelOptions, RunOptions, Session, Task};
 
 /// Initialize the transcribe-cpp native backend once at startup.
 ///
@@ -544,6 +544,22 @@ impl StreamingBackend for TranscribeCppBackend {
     where
         F: FnOnce(&mut Stream) -> R,
     {
+        self.with_stream_options(StreamOptions::default(), f)
+    }
+
+    /// 使用调用方指定的 StreamOptions 创建 Stream 并执行回调。
+    ///
+    /// 会议场景（streaming.rs）通过此方法传入
+    /// `CommitPolicy::StablePrefix + stable_prefix_agreement_n = 1`，
+    /// 使 committed 文本更快增长（默认 AUTO + agreement_n=3 时长句几乎不提交）。
+    /// parakeet 家族使用原生提交边界，不受 agreement_n 影响；
+    /// moonshine 等 token-agreement 家族应用 1 次一致即提交，实时性更强。
+    /// 若模型/库不支持该参数组合，底层会忽略相关字段并回退默认行为，
+    /// 此处保留 StreamOptions::default() 作为兜底路径（由调用方选择）。
+    fn with_stream_options<F, R>(&self, stream_options: StreamOptions, f: F) -> Option<R>
+    where
+        F: FnOnce(&mut Stream) -> R,
+    {
         // 获取 session 锁并保持整个操作期间
         let mut session = match self.session.lock() {
             Ok(guard) => guard,
@@ -555,7 +571,6 @@ impl StreamingBackend for TranscribeCppBackend {
 
         // 创建 Stream（在锁的作用域内）
         let run_options = RunOptions::default();
-        let stream_options = StreamOptions::default();
 
         // 直接尝试创建 stream，不检查 capabilities
         // 原因：capabilities 检测可能不准确，让 Stream 创建结果决定

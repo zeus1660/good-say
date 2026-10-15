@@ -548,6 +548,11 @@ export default function AsrModelList({
                 </p>
               )}
 
+              {/* 适用场景标注 */}
+              <p className="text-[11px] text-gray-400 mt-0.5 pl-9">
+                {model.preset.supportsStreaming ? t('models.scenario.streaming') : t('models.scenario.nonStreaming')}
+              </p>
+
               {/* 模型来源链接 (横跨整行) */}
               {model.preset.sourceUrls && model.preset.sourceUrls.length > 0 && (
                 <div className="flex items-center gap-1.5 mt-1 pl-9" onClick={e => e.stopPropagation()}>

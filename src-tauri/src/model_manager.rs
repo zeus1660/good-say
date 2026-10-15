@@ -85,6 +85,31 @@ impl BackendEnum {
         }
     }
 
+    /// Execute a streaming operation with explicit StreamOptions
+    ///
+    /// 会议场景需要强化 commit 策略（CommitPolicy::StablePrefix + agreement_n=1）时使用；
+    /// 其他场景仍走 [`with_stream`]（默认 StreamOptions）。
+    /// Returns `None` if streaming fails.
+    pub fn with_stream_options<F, R>(
+        &self,
+        options: transcribe_cpp::StreamOptions,
+        f: F,
+    ) -> Option<R>
+    where
+        F: FnOnce(&mut transcribe_cpp::Stream) -> R,
+    {
+        match self {
+            BackendEnum::TranscribeCpp(backend) => {
+                log::info!("[BackendEnum] Calling with_stream_options on TranscribeCpp backend");
+                let result = StreamingBackend::with_stream_options(backend, options, f);
+                if result.is_none() {
+                    log::warn!("[BackendEnum] with_stream_options returned None");
+                }
+                result
+            }
+        }
+    }
+
     /// Get runtime capabilities
     pub fn get_capabilities(&self) -> Option<&crate::backends::GgufCapabilities> {
         match self {

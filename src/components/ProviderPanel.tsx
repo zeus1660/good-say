@@ -66,7 +66,7 @@ function ProviderSelectDropdown({ providers, selectedId, onSelect, onConfigure, 
   const selectedLogo = selected ? getProviderLogo(selected.meta.id) : null;
 
   return (
-    <div ref={containerRef} className="relative w-full md:w-[420px]">
+    <div id="provider-select-dropdown" ref={containerRef} className="relative w-full md:w-[420px]">
       {/* Trigger button */}
       <button
         type="button"

@@ -10,11 +10,15 @@ import MemoryPanel from './components/MemoryPanel';
 import HomePanelV2 from './components/HomePanelV2';
 import ProviderPanel from './components/ProviderPanel';
 import FileTranscriptionPanel from './components/FileTranscriptionPanel';
+import MeetingPanel from './components/MeetingPanel';
+import MeetingFloatingIndicator from './components/MeetingFloatingIndicator';
+import MeetingOnboarding from './components/MeetingOnboarding';
+import { meetingService, subscribeMeeting } from './services/meeting';
 import { SettingsShortcut, SettingsSystem, SettingsPrompt, SettingsAbout, SettingsDictionary, SettingsAnnouncement } from './components/settings';
 import AboutMenu from './components/AboutMenu';
 import BackgroundDecor from './components/BackgroundDecor';
 import { useToast } from './components/ui/Toast';
-import { checkNetworkStatus } from './services/network';
+import { detectNetworkStatusOnce, setNetworkStatus, type NetworkStatus } from './services/network';
 import { fetchAboutConfig, type AboutConfig } from './services/about';
 import { fetchAnnouncements, type AnnouncementsResult } from './services/announcement';
 import { loadConfig, saveConfig, loadConfigWithNotice, parseModelId } from './services/config';
@@ -42,7 +46,7 @@ import { showFloatPanel, hideFloatPanel } from './services/floatPanel';
 import { addHistoryRecord, loadHistory, clearHistory } from './services/history';
 import { checkModelExists } from './services/downloader';
 import { switchAsrModel } from './services/whisper';
-import { processTextForSceneWithProgress } from './services/llm';
+import { processTextForSceneWithProgress, healthCheck } from './services/llm';
 import { preinitAudioCapture, checkMicrophonePermission, requestMicrophonePermission } from './services/audio';
 import { createLogger } from './services/log';
 import { useBrandConfig } from './hooks/useBrand';
@@ -132,6 +136,13 @@ const ProviderIcon = () => (
   </svg>
 );
 
+// 同传翻译图标
+const MeetingIcon = () => (
+  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z" />
+  </svg>
+);
+
 type NavItem = {
   id: string;
   labelKey: string;
@@ -142,6 +153,7 @@ const navItems: NavItem[] = [
   { id: 'home', labelKey: 'nav.home', icon: <HomeIcon /> },
   { id: 'memory', labelKey: 'nav.memory', icon: <MemoryIcon /> },
   { id: 'file', labelKey: 'nav.file', icon: <FileIcon /> },
+  { id: 'meeting', labelKey: 'nav.meeting', icon: <MeetingIcon /> },
   { id: 'models', labelKey: 'nav.models', icon: <ModelIcon /> },
   { id: 'provider', labelKey: 'nav.provider', icon: <ProviderIcon /> },
   { id: 'dictionary', labelKey: 'nav.dictionary', icon: <DictionaryIcon /> },
@@ -156,6 +168,8 @@ function App() {
   const { brand } = useBrandConfig();
   const [activeNav, setActiveNav] = useState('home');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('shortcut');
+  // 会议会话是否激活（驱动悬浮窗显示）
+  const [meetingActive, setMeetingActive] = useState(false);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [history, setHistory] = useState<HistoryRecord[]>([]);
@@ -184,6 +198,14 @@ function App() {
   const [showPermissionModal, setShowPermissionModal] = useState(false);
   const [permissionChecked, setPermissionChecked] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false); // 标记权限是否被拒绝
+
+  // 同传翻译新手引导（MeetingOnboarding）
+  const [showMeetingOnboarding, setShowMeetingOnboarding] = useState(false);
+  // 全局 LLM 是否已配置（providerId 与 model 均非空视为已配置）
+  const meetingLlmConfigured =
+    !!config?.globalModelConfig?.llm?.providerId && !!config?.globalModelConfig?.llm?.model;
+  // 全局 ASR 模型是否缺失（未选择模型则引导先提示去下载）
+  const meetingAsrMissing = !config?.globalModelConfig?.asrModel?.modelId;
 
   // Accessibility permission state (macOS only, other platforms always granted)
   const [showAccessibilityBanner, setShowAccessibilityBanner] = useState(false);
@@ -219,12 +241,38 @@ function App() {
   // 试用剩余语音次数（展示用；强制计数在 Rust 层）
   const [trialRemaining, setTrialRemaining] = useState(TRIAL_MAX_USES);
   const [deviceId, setDeviceId] = useState('');
+  // 常驻网络状态（启动时检测一次 + online/offline 监听更新；点击对话不再触发检测）
+  const [networkStatus, setNetState] = useState<NetworkStatus | null>(null);
 
   // 启动时预拉取服务端配置（公告 / 关于），进入设置页时直接使用缓存，避免二次请求
   const [bootAnnouncements, setBootAnnouncements] = useState<AnnouncementsResult | null>(null);
   const [bootAbout, setBootAbout] = useState<AboutConfig | null>(null);
 
   // Prefetch server config on startup (open client -> request server link)
+  // 订阅会议会话状态：active 变化时更新悬浮窗显示条件
+  useEffect(() => {
+    const unsub = subscribeMeeting((s) => setMeetingActive(s.active));
+    return unsub;
+  }, []);
+
+  // 应用内快捷键：Cmd/Ctrl + Shift + M 打开同传翻译视图（视图未打开时）
+  // 视图已打开时由 MeetingPanel 内部监听同一组合切换开始/停止，避免双触发。
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (activeNav === 'meeting') return;
+      if (!(e.metaKey || e.ctrlKey) || !e.shiftKey) return;
+      if (e.key.toLowerCase() !== 'm') return;
+      e.preventDefault();
+      if (meetingService.getState().active) {
+        // 会议进行中：先停止会议，再打开视图展示最终结果
+        void meetingService.stop();
+      }
+      setActiveNav('meeting');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeNav]);
+
   useEffect(() => {
     let mounted = true;
     fetchAnnouncements().then((result) => {
@@ -306,6 +354,46 @@ function App() {
       }
     }
   }, [config?.tutorialCompleted, permissionChecked, checkMicPermission, checkAccessibility, showConfigResetNotice, showToast, t]);
+
+  // 同传翻译新手引导触发：进入同传翻译页 && 引导未完成 && LLM 未配置（healthCheck 不可用或配置为空）
+  useEffect(() => {
+    if (activeNav !== 'meeting') return;
+    if (config?.meetingTutorialCompleted) return;
+    if (meetingLlmConfigured) return;
+    let mounted = true;
+    healthCheck()
+      .then((res) => {
+        if (mounted && !res.available) {
+          setShowMeetingOnboarding(true);
+        }
+      })
+      .catch(() => {
+        // healthCheck 异常时按未配置处理，仍展示引导
+        if (mounted) setShowMeetingOnboarding(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [activeNav, config?.meetingTutorialCompleted, meetingLlmConfigured]);
+
+  // 完成/跳过引导：写回 meetingTutorialCompleted=true 并关闭弹窗
+  const handleMeetingOnboardingComplete = useCallback(async () => {
+    setShowMeetingOnboarding(false);
+    if (config) {
+      const newConfig = { ...config, meetingTutorialCompleted: true };
+      setConfig(newConfig);
+      try {
+        await saveConfig(newConfig);
+      } catch (err) {
+        log.warn(`[MeetingOnboarding] saveConfig failed: ${err}`);
+      }
+    }
+  }, [config]);
+
+  // 引导跨页跳转：同传翻译 / AI 服务 / 语音模型
+  const handleMeetingOnboardingJump = useCallback((nav: 'meeting' | 'provider' | 'models') => {
+    setActiveNav(nav);
+  }, []);
 
   // Check for updates on startup
   useEffect(() => {
@@ -438,6 +526,30 @@ function App() {
     })();
     return () => {
       alive = false;
+    };
+  }, []);
+
+  // 网络状态常驻：启动时检测一次 + window online/offline 监听自动更新。
+  // 不再在每次点击对话/开始会议时检测并弹提示（点击链路不再调用 checkNetworkStatus）。
+  useEffect(() => {
+    let alive = true;
+    detectNetworkStatusOnce().then((s) => {
+      if (alive) setNetState(s);
+    });
+    const handleOnline = () => {
+      setNetworkStatus('online');
+      if (alive) setNetState('online');
+    };
+    const handleOffline = () => {
+      setNetworkStatus('offline');
+      if (alive) setNetState('offline');
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      alive = false;
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
     };
   }, []);
 
@@ -1715,13 +1827,8 @@ function App() {
       }
     } else {
       log.info('[HANDLE_SHORTCUT] Starting recording with optimistic UI...');
-      // 网络状态提醒：打开语音输入时提示当前网络连接状态（不阻塞录音启动）
-      void checkNetworkStatus().then((status) => {
-        showToast({
-          type: status === 'online' ? 'success' : 'warning',
-          title: status === 'online' ? t('toast.networkOnline') : t('toast.networkOffline'),
-        });
-      });
+      // 网络状态已由 App 启动时一次检测 + online/offline 监听常驻维护，
+      // 点击对话不再触发探测（避免每次点击都弹网络提示）。
       // 1. Immediately show float panel (Optimistic UI)
       // 【修复】传入配置中的 segment_transcribe 值,确保状态指示器正确显示
       showFloatPanelStatus('recording', getSceneDisplayName(scene, t, config?.llmPromptPresets?.customPresets), undefined, {
@@ -2287,9 +2394,27 @@ function App() {
             <div className={activeNav === 'file' ? '' : 'hidden'}>
               <FileTranscriptionPanel />
             </div>
+            {/* Keep MeetingPanel always mounted to preserve meeting state on tab switch */}
+            <div className={activeNav === 'meeting' ? 'h-full' : 'hidden'}>
+              <MeetingPanel
+                onClose={() => setActiveNav('home')}
+                llmMissing={!meetingLlmConfigured}
+              />
+            </div>
           </div>
         </main>
       </div>
+
+      {/* 会议状态悬浮窗：会议进行中且不在同传翻译视图时全局显示 */}
+      {meetingActive && activeNav !== 'meeting' && (
+        <MeetingFloatingIndicator
+          onRestore={() => setActiveNav('meeting')}
+          onStop={() => {
+            void meetingService.stop();
+            setActiveNav('meeting');
+          }}
+        />
+      )}
 
       {/* Model download confirmation dialog */}
       {showModelDialog && (
@@ -2346,6 +2471,16 @@ function App() {
           setShowPermissionModal(false);
         }}
         initialDenied={permissionDenied}
+      />
+
+      {/* 同传翻译新手引导（MeetingOnboarding） */}
+      <MeetingOnboarding
+        visible={showMeetingOnboarding}
+        asrMissing={meetingAsrMissing}
+        llmConfigured={meetingLlmConfigured}
+        currentNav={activeNav}
+        onJump={handleMeetingOnboardingJump}
+        onComplete={handleMeetingOnboardingComplete}
       />
 
       {/* Download Error Dialog */}
@@ -2426,6 +2561,15 @@ function App() {
           }}
           onDismiss={() => setShowKeyhookBanner(false)}
         />
+      )}
+      {/* 离线常驻提示：仅离线时右下角显示，在线/未知隐藏（网络状态由启动检测+监听维护） */}
+      {networkStatus === 'offline' && (
+        <div className="pointer-events-none fixed bottom-6 right-6 z-[90]">
+          <div className="flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 shadow-sm ring-1 ring-red-200">
+            <span className="inline-block h-2 w-2 rounded-full bg-red-500" />
+            {t('toast.networkOffline')}
+          </div>
+        </div>
       )}
     </div>
   );

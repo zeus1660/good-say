@@ -1022,6 +1022,7 @@ export default function HomePanelV2({
               <BoltIcon className="w-3.5 h-3.5" />
             </button>
           )}
+          {/* 会议模式入口已移至左侧导航「同传翻译」 */}
         </div>
       </header>
 
@@ -1364,6 +1365,8 @@ export default function HomePanelV2({
           setPaused={setPaused}
         />
       )}
+
+      {/* 会议模式面板已移至左侧导航「同传翻译」视图（App.tsx 常驻挂载） */}
     </div>
   );
 }

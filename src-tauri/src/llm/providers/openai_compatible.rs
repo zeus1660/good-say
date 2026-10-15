@@ -2,7 +2,9 @@
 //! 通用实现，支持所有 OpenAI 兼容 API
 
 use async_trait::async_trait;
+use futures_util::StreamExt;
 use std::time::Duration;
+use tokio::sync::mpsc::Sender;
 
 use super::super::config::{AuthType, LlmConfig, LlmProviderInstance, ProviderMeta};
 use super::super::provider::{LlmProvider, LlmResponse};
@@ -439,6 +441,234 @@ impl LlmProvider for OpenAiCompatibleProvider {
             text: trimmed_text.to_string(),
             error: None,
             tokens_used: json["usage"]["total_tokens"].as_u64().map(|n| n as u32),
+        })
+    }
+
+    /// 流式文本处理（OpenAI SSE / Ollama JSON-lines）
+    /// 每个增量分片通过 stream_tx 发送，最后返回完整响应。
+    async fn process_text_streaming(
+        &self,
+        text: &str,
+        config: &LlmConfig,
+        stream_tx: Option<Sender<String>>,
+    ) -> Result<LlmResponse, String> {
+        let char_count = text.chars().count();
+        let context_limit = self.instance.context_limit;
+
+        log::info!(
+            "[{}] Streaming: char_count={}, context_limit={:?}, provider_id={}",
+            self.meta.label,
+            char_count,
+            context_limit,
+            self.meta.id
+        );
+
+        if let Some(limit) = context_limit {
+            let max_chars = limit / 2;
+            if char_count > max_chars as usize {
+                log::warn!(
+                    "[{}] 文本过长 ({} chars > {} max_chars), 跳过 LLM 处理",
+                    self.meta.label,
+                    char_count,
+                    max_chars
+                );
+                return Ok(LlmResponse {
+                    success: false,
+                    text: text.to_string(),
+                    error: Some(format!(
+                        "CONTEXT_TOO_LONG:{}:{}:{}",
+                        char_count, max_chars, limit
+                    )),
+                    tokens_used: None,
+                });
+            }
+        }
+
+        let url = if self.meta.id == "ollama" {
+            let base = self.base_url();
+            if base.ends_with("/v1") {
+                format!("{}/chat/completions", base)
+            } else {
+                format!("{}/v1/chat/completions", base)
+            }
+        } else {
+            format!("{}/chat/completions", self.base_url())
+        };
+
+        log::info!("[{}] Streaming URL: {}", self.meta.label, url);
+
+        let system_prompt = migrate_prompt(&config.system_prompt);
+        if system_prompt.is_empty() {
+            log::info!("[{}] No system prompt configured, returning original text", self.meta.label);
+            return Ok(LlmResponse {
+                success: true,
+                text: text.to_string(),
+                error: None,
+                tokens_used: None,
+            });
+        }
+
+        let user_content = format!("<content>\n{}\n</content>", text);
+        let input_chars = system_prompt.chars().count() + user_content.chars().count();
+        let instance_max_tokens = self.instance.max_tokens.unwrap_or(1024);
+
+        let dynamic_max_tokens = if self.meta.id == "ollama" {
+            let computed = (input_chars * 3 / 2).max(100) as u32;
+            let limit = self.instance.context_limit.unwrap_or(4096);
+            computed.min(limit).min(instance_max_tokens)
+        } else {
+            let computed = (input_chars * 5) as u32;
+            computed.min(instance_max_tokens.max(16384))
+        };
+
+        let mut body = if self.meta.id == "ollama" {
+            let num_ctx = self.instance.context_limit.unwrap_or(4096);
+            let num_gpu = -1;
+            let keep_alive = if self.instance.keep_alive.is_empty() {
+                "5m".to_string()
+            } else {
+                self.instance.keep_alive.clone()
+            };
+            serde_json::json!({
+                "model": config.provider.model,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_content}
+                ],
+                "max_tokens": dynamic_max_tokens,
+                "temperature": config.temperature,
+                "options": {
+                    "num_ctx": num_ctx,
+                    "num_gpu": num_gpu
+                },
+                "keep_alive": keep_alive,
+                "stream": true,
+            })
+        } else {
+            serde_json::json!({
+                "model": config.provider.model,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_content}
+                ],
+                "max_tokens": dynamic_max_tokens,
+                "temperature": config.temperature,
+                "stream": true,
+            })
+        };
+
+        // 应用思考模式控制策略（与 process_text 一致）
+        if let Some(protocol) = get_thinking_control_protocol(&self.meta.id) {
+            let params = get_disabled_thinking_options(protocol);
+            if let Some(obj) = body.as_object_mut() {
+                for (key, value) in params {
+                    obj.insert(key, value);
+                }
+            }
+        }
+
+        let request = self
+            .client
+            .post(&url)
+            .json(&body)
+            .timeout(Duration::from_secs(config.provider.timeout_secs));
+
+        let resp = self
+            .build_auth_request(request)
+            .send()
+            .await
+            .map_err(|e| format!("流式请求失败: {}", e))?;
+
+        if !resp.status().is_success() {
+            let error = resp.text().await.unwrap_or_default();
+            return Err(format!("API 错误: {}", error));
+        }
+
+        let mut stream = resp.bytes_stream();
+        let mut buffer = Vec::new();
+        let mut full_text = String::new();
+        let mut tokens_used: Option<u32> = None;
+
+        // 逐行解析 SSE（OpenAI: "data: {...}" / "[DONE]"；Ollama 原生: 纯 JSON lines）
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|e| format!("读取流式响应失败: {}", e))?;
+            buffer.extend_from_slice(&chunk);
+
+            // 按换行切分处理
+            while let Some(pos) = buffer.iter().position(|&b| b == b'\n') {
+                let line: Vec<u8> = buffer.drain(..=pos).collect();
+                let line_str = String::from_utf8_lossy(&line);
+                let trimmed = line_str.trim();
+
+                if trimmed.is_empty() {
+                    continue;
+                }
+
+                let payload = if let Some(rest) = trimmed.strip_prefix("data:") {
+                    let rest = rest.trim();
+                    if rest == "[DONE]" {
+                        break;
+                    }
+                    rest
+                } else {
+                    trimmed
+                };
+
+                let json: serde_json::Value = match serde_json::from_str(payload) {
+                    Ok(v) => v,
+                    Err(_) => continue, // 忽略非 JSON 行（如注释）
+                };
+
+                // OpenAI: choices[0].delta.content；Ollama 原生: message.content
+                let delta = json["choices"][0]["delta"]["content"]
+                    .as_str()
+                    .or_else(|| json["message"]["content"].as_str())
+                    .unwrap_or("");
+
+                if let Some(tx) = &stream_tx {
+                    if !delta.is_empty() {
+                        let _ = tx.send(delta.to_string()).await;
+                    }
+                }
+                if !delta.is_empty() {
+                    full_text.push_str(delta);
+                }
+
+                if let Some(usage) = json["usage"].as_object() {
+                    if let Some(total) = usage.get("total_tokens").and_then(|v| v.as_u64()) {
+                        tokens_used = Some(total as u32);
+                    }
+                }
+            }
+        }
+
+        let trimmed_text = full_text.trim_end_matches('\n').to_string();
+
+        if trimmed_text.is_empty() {
+            log::warn!(
+                "[{}] 流式响应未产生文本内容，回退处理",
+                self.meta.label
+            );
+            return Ok(LlmResponse {
+                success: false,
+                text: text.to_string(),
+                error: Some("流式响应为空".to_string()),
+                tokens_used: tokens_used,
+            });
+        }
+
+        log::info!(
+            "[{}] Streaming completed: {} chars, tokens_used={:?}",
+            self.meta.label,
+            trimmed_text.chars().count(),
+            tokens_used
+        );
+
+        Ok(LlmResponse {
+            success: true,
+            text: trimmed_text,
+            error: None,
+            tokens_used: tokens_used,
         })
     }
 }

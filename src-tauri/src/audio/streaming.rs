@@ -24,11 +24,24 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
+use std::time::Instant;
 use tauri::{AppHandle, Emitter};
-use transcribe_cpp::StreamText;
+use transcribe_cpp::{CommitPolicy, StreamOptions, StreamText};
 
 use crate::audio::StreamCmd;
 use crate::model_manager::{LoadedModel, ModelManager};
+
+/// 会议 meeting-segment 广播最小间隔（毫秒）
+///
+/// tentative 变化也触发广播后，若不节流，每个音频帧都会触发前端重译/重渲染。
+/// 距上次广播不足该间隔时仅当 display 增量超过阈值才立即广播。
+const MEETING_SEGMENT_MIN_INTERVAL_MS: u64 = 800;
+
+/// 会议 meeting-segment 强制广播增量阈值（字符数）
+///
+/// display（committed + tentative）文本增量超过该阈值时，即使未到最小间隔
+/// 也立即广播，避免长句在节流窗口内积压导致实时性变差。
+const MEETING_SEGMENT_FORCE_MIN_DELTA: usize = 40;
 
 /// Event payload for streaming text updates
 ///
@@ -57,6 +70,56 @@ pub struct StreamingErrorEvent {
     pub error: String,
     /// Committed text preserved from before the error
     pub saved_text: String,
+}
+
+/// "meeting-segment" 事件负载（与 capture.rs StreamingFinalEvent 字段对齐）
+///
+/// 流式通道（StreamingWorker）原本只向 float-panel 窗口发
+/// `streaming-text-update`，从不广播 `meeting-segment`，导致会议场景
+/// （走流式通道的模型）前端 MeetingPanel 收不到任何分段、原文 0 段。
+/// 此结构用于把流式文本转换为与 capture.rs 非流式 Final 分支一致的
+/// `meeting-segment` 广播事件（serde camelCase）。
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeetingSegmentEvent {
+    /// 语音片段索引（流式通道按句子递增分配，同 index 覆盖式更新当前未闭合段）
+    pub segment_index: u32,
+    /// 版本号（递增，防止旧结果覆盖新结果，也驱动前端重译）
+    pub version: u32,
+    /// 识别文本
+    pub text: String,
+    /// 开始时间（毫秒；流式模型无 VAD 时间戳，置 0）
+    pub start_ms: u64,
+    /// 结束时间（毫秒；流式模型无 VAD 时间戳，置 0）
+    pub end_ms: u64,
+}
+
+/// 按句子边界切分文本：返回 (完整句子列表, 未闭合尾部)。
+///
+/// 边界标点：中文句号/感叹号/问号/省略号、英文句点/感叹号/问号、换行。
+/// 完整句子（以边界标点结尾）将作为独立历史段广播；未闭合尾部（尚无边界标点）
+/// 作为当前段以同 index 覆盖式更新，随 tentative 文本增长实时刷新。
+fn split_sentences(text: &str) -> (Vec<String>, Option<String>) {
+    let mut sentences: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for ch in text.chars() {
+        current.push(ch);
+        if ch == '。' || ch == '！' || ch == '？' || ch == '!' || ch == '?' || ch == '…'
+            || ch == '.' || ch == '\n'
+        {
+            let s = current.trim().to_string();
+            if !s.is_empty() {
+                sentences.push(s);
+            }
+            current.clear();
+        }
+    }
+    let tail = current.trim().to_string();
+    if tail.is_empty() {
+        (sentences, None)
+    } else {
+        (sentences, Some(tail))
+    }
 }
 
 // ============================================================================
@@ -131,68 +194,26 @@ pub fn run_stream_worker(
     debug!("[StreamingWorker] ✅ 锁已释放，开始流式转录（Arc 引用计数: {}）", Arc::strong_count(&loaded_model));
 
     // 2. 检查流式支持并执行流式操作（不需要持有锁）
-    let result = loaded_model.backend.with_stream(|stream| {
-        stream_active.store(true, Ordering::Relaxed);
-        info!("[StreamingWorker] Stream started for scene: {}", scene_id);
-
-        // 追踪上一次的文本，用于检测变化
-        let mut last_committed_len = 0usize;
-        let mut last_tentative_len = 0usize;
-
-        // 3. 处理音频帧循环
-        while let Ok(cmd) = rx.recv() {
-            match cmd {
-                StreamCmd::Feed(pcm) => {
-                    match stream.feed(&pcm) {
-                        Ok(update) => {
-                            let text = stream.text();
-                            let committed_len = text.committed.len();
-                            let tentative_len = text.tentative.len();
-
-                            // 检测文本是否真正变化（不依赖 update 的 changed 标志）
-                            let text_changed = committed_len != last_committed_len
-                                || tentative_len != last_tentative_len;
-
-                            // 只在文本变化时打印日志和发送事件
-                            if text_changed {
-                                // 发送事件到前端
-                                emit_streaming_text(&app_handle, &text, false);
-
-                                // 更新追踪值
-                                last_committed_len = committed_len;
-                                last_tentative_len = tentative_len;
-                            }
-                        }
-                        Err(e) => {
-                            error!("[StreamingWorker] Stream feed failed: {}", e);
-                        }
-                    }
-                }
-                StreamCmd::Finalize(reply) => {
-                    match stream.finalize() {
-                        Ok(_) => {
-                            let text = stream.text();
-                            info!("[StreamingWorker] Finalized, emitting final text: {}", text.display());
-                            // 发送最终文本事件到前端
-                            //emit_streaming_text(&app_handle, &text, true);
-                            let _ = reply.send(Some(text.display()));
-                        }
-                        Err(_) => {
-                            let _ = reply.send(None);
-                        }
-                    }
-                    break;
-                }
-                StreamCmd::Cancel => {
-                    stream.reset();
-                    break;
-                }
-            }
-        }
-
-        stream_active.store(false, Ordering::Relaxed);
-        info!("[StreamingWorker] Stream ended for scene: {}", scene_id);
-    });
+    // 【会议模式修复】会议场景使用强化 commit 策略（CommitPolicy::StablePrefix +
+    // stable_prefix_agreement_n = 1），让 committed 文本更快增长；配合
+    // run_stream_loop 中 tentative 变化也触发广播的节流逻辑，实现实时分段/同传。
+    // 其他场景保持默认 StreamOptions 不变，互不影响。
+    let result = if scene_id == "meeting" {
+        let options = StreamOptions {
+            commit_policy: CommitPolicy::StablePrefix,
+            stable_prefix_agreement_n: 1,
+            ..StreamOptions::default()
+        };
+        loaded_model.backend.with_stream_options(options, |stream| {
+            stream_active.store(true, Ordering::Relaxed);
+            run_stream_loop(stream, &app_handle, &scene_id, &rx, &stream_active);
+        })
+    } else {
+        loaded_model.backend.with_stream(|stream| {
+            stream_active.store(true, Ordering::Relaxed);
+            run_stream_loop(stream, &app_handle, &scene_id, &rx, &stream_active);
+        })
+    };
 
     // 【诊断日志】流式操作完成
     let total_duration = lock_start.elapsed();
@@ -205,6 +226,210 @@ pub fn run_stream_worker(
     }
 
     // loaded_model (Arc) 在这里被 drop，引用计数减少
+}
+
+/// 流式处理主循环（在 Stream 会话锁内执行）
+///
+/// 从 channel 接收音频帧并喂给 Stream，处理文本变化事件。
+/// 被 [`run_stream_worker`] 中 `with_stream` / `with_stream_options` 的闭包调用，
+/// 两种 StreamOptions 路径共用同一套循环逻辑。
+fn run_stream_loop(
+    stream: &mut transcribe_cpp::Stream,
+    app_handle: &AppHandle,
+    scene_id: &str,
+    rx: &mpsc::Receiver<StreamCmd>,
+    stream_active: &AtomicBool,
+) {
+    info!("[StreamingWorker] Stream started for scene: {}", scene_id);
+
+    // 追踪上一次的文本，用于检测变化
+    let mut last_committed_len = 0usize;
+    let mut last_tentative_len = 0usize;
+
+    // 会议场景：流式文本转 meeting-segment 的版本计数器（全局递增，驱动前端覆盖/重译）
+    let mut segment_version = 0u32;
+
+    // 【会议模式修复】meeting-segment 节流状态：上次广播时间与上次广播的 display 长度。
+    // 初始值保证首帧立即广播（enough_time 为真）。
+    let mut last_broadcast_time = Instant::now();
+    let mut last_broadcast_display_len = 0usize;
+
+    // 【会议模式修复】时间戳：流式通道无 VAD 音频时间来源，
+    // 以会话开始为时间基准，广播时刻的 elapsed 毫秒作为近似音频时间。
+    let session_start = Instant::now();
+    // 上一段的 end_ms（当前段 start_ms 取它，保证时间戳单调递增；首次为 0）
+    let mut last_segment_end_ms = 0u64;
+
+    // 【会议分段】按句子边界切分广播：完整句子作为历史段（segment_index 递增追加），
+    // 未闭合尾部作为当前段（同 index 覆盖式更新，version 递增）。
+    // meeting_segment_next_index：下一个可用段 index（已发完整句子数 + 1 之后的占位）。
+    // meeting_sent_sentences：已广播的完整句子数量，用于只发新增句子。
+    let mut meeting_segment_next_index = 0u32;
+    let mut meeting_sent_sentences = 0usize;
+
+    // 3. 处理音频帧循环
+    while let Ok(cmd) = rx.recv() {
+        match cmd {
+            StreamCmd::Feed(pcm) => {
+                match stream.feed(&pcm) {
+                    Ok(update) => {
+                        let text = stream.text();
+                        let committed_len = text.committed.len();
+                        let tentative_len = text.tentative.len();
+
+                        // 检测文本是否真正变化：优先使用 StreamUpdate 元数据
+                        // （committed_changed / tentative_changed），文本长度对比兜底
+                        let text_changed = update.committed_changed || update.tentative_changed
+                            || committed_len != last_committed_len
+                            || tentative_len != last_tentative_len;
+
+                        // 只在文本变化时打印日志和发送事件
+                        if text_changed {
+                            // 发送事件到前端
+                            emit_streaming_text(app_handle, &text, false);
+
+                            // 【会议模式修复】流式通道向主窗口广播 meeting-segment，
+                            // 与 capture.rs 非流式 Final 分支的事件协议保持一致。
+                            // 触发条件：committed 或 tentative 任一变化（不再只等 committed）；
+                            // 广播文本：text.display()（committed + tentative 完整展示）；
+                            // 分段：按句子边界切分 display，完整句子作为新历史段
+                            //   （segment_index 递增，前端追加），未闭合尾部作为当前段
+                            //   （同 index 覆盖式更新，version 递增）；
+                            // 节流：未闭合尾部受 800ms / 40字符 节流约束，避免每个音频帧
+                            //   都触发前端重译/重渲染；完整句子落定不受节流限制立即广播。
+                            if scene_id == "meeting" {
+                                let now = Instant::now();
+                                let full = text.display().to_string();
+                                let display_len = full.chars().count();
+                                let delta = display_len as isize - last_broadcast_display_len as isize;
+                                let enough_time = now.duration_since(last_broadcast_time).as_millis() as u64
+                                    >= MEETING_SEGMENT_MIN_INTERVAL_MS;
+                                let big_delta = delta >= MEETING_SEGMENT_FORCE_MIN_DELTA as isize;
+
+                                let (sentences, tail) = split_sentences(&full);
+                                let mut new_sentence_count = 0usize;
+
+                                // 1. 广播新增完整句子（历史段：前端 append，永不覆盖）
+                                for s in sentences.iter().skip(meeting_sent_sentences) {
+                                    segment_version += 1;
+                                    let end_ms = session_start.elapsed().as_millis() as u64;
+                                    let ev = MeetingSegmentEvent {
+                                        segment_index: meeting_segment_next_index,
+                                        version: segment_version,
+                                        text: s.clone(),
+                                        start_ms: last_segment_end_ms,
+                                        end_ms,
+                                    };
+                                    let _ = app_handle.emit("meeting-segment", &ev);
+                                    last_segment_end_ms = end_ms;
+                                    debug!(
+                                        "[StreamingWorker] Emitted meeting-segment v{} (sentence idx {}, {} chars)",
+                                        segment_version,
+                                        meeting_segment_next_index,
+                                        ev.text.chars().count()
+                                    );
+                                    meeting_segment_next_index += 1;
+                                    new_sentence_count += 1;
+                                }
+                                meeting_sent_sentences = sentences.len();
+
+                                // 2. 未闭合尾部：覆盖式广播当前段（受节流约束）
+                                if let Some(tail_text) = tail {
+                                    if new_sentence_count > 0 || enough_time || big_delta {
+                                        segment_version += 1;
+                                        let end_ms = session_start.elapsed().as_millis() as u64;
+                                        let ev = MeetingSegmentEvent {
+                                            segment_index: meeting_segment_next_index,
+                                            version: segment_version,
+                                            text: tail_text,
+                                            start_ms: last_segment_end_ms,
+                                            end_ms,
+                                        };
+                                        let _ = app_handle.emit("meeting-segment", &ev);
+                                        last_segment_end_ms = end_ms;
+                                        debug!(
+                                            "[StreamingWorker] Emitted meeting-segment v{} (open idx {}, {} chars)",
+                                            segment_version,
+                                            meeting_segment_next_index,
+                                            ev.text.chars().count()
+                                        );
+                                    }
+                                }
+
+                                if new_sentence_count > 0 || enough_time || big_delta {
+                                    last_broadcast_time = now;
+                                }
+                                last_broadcast_display_len = display_len;
+                            }
+
+                            // 更新追踪值
+                            last_committed_len = committed_len;
+                            last_tentative_len = tentative_len;
+                        }
+                    }
+                    Err(e) => {
+                        error!("[StreamingWorker] Stream feed failed: {}", e);
+                    }
+                }
+            }
+            StreamCmd::Finalize(reply) => {
+                match stream.finalize() {
+                    Ok(_) => {
+                        let text = stream.text();
+                        info!("[StreamingWorker] Finalized, emitting final text: {}", text.display());
+                        // 【会议模式修复】停止时补发最终完整文本（tentative 部分此时已定稿），
+                        // 同样按句子边界切分：未发句子作为新历史段，未闭合尾部作为最后一段落定。
+                        if scene_id == "meeting" {
+                            let final_text = text.display().to_string();
+                            let (sentences, tail) = split_sentences(&final_text);
+                            for s in sentences.iter().skip(meeting_sent_sentences) {
+                                segment_version += 1;
+                                let end_ms = session_start.elapsed().as_millis() as u64;
+                                let ev = MeetingSegmentEvent {
+                                    segment_index: meeting_segment_next_index,
+                                    version: segment_version,
+                                    text: s.clone(),
+                                    start_ms: last_segment_end_ms,
+                                    end_ms,
+                                };
+                                let _ = app_handle.emit("meeting-segment", &ev);
+                                last_segment_end_ms = end_ms;
+                            }
+                            if let Some(tail_text) = tail {
+                                segment_version += 1;
+                                let ev = MeetingSegmentEvent {
+                                    segment_index: meeting_segment_next_index,
+                                    version: segment_version,
+                                    text: tail_text,
+                                    start_ms: last_segment_end_ms,
+                                    end_ms: session_start.elapsed().as_millis() as u64,
+                                };
+                                let _ = app_handle.emit("meeting-segment", &ev);
+                            }
+                            debug!(
+                                "[StreamingWorker] Finalized, emitted meeting-segment ({} chars)",
+                                final_text.chars().count()
+                            );
+                        }
+                        // 发送最终文本事件到前端
+                        //emit_streaming_text(app_handle, &text, true);
+                        let _ = reply.send(Some(text.display()));
+                    }
+                    Err(_) => {
+                        let _ = reply.send(None);
+                    }
+                }
+                break;
+            }
+            StreamCmd::Cancel => {
+                stream.reset();
+                break;
+            }
+        }
+    }
+
+    stream_active.store(false, Ordering::Relaxed);
+    info!("[StreamingWorker] Stream ended for scene: {}", scene_id);
 }
 
 /// 排空 channel 直到 Finalize（不支持流式时使用）

@@ -43,4 +43,16 @@ pub trait LlmProvider: Send + Sync {
         // 这样其他 Provider（如 OpenAI 兼容）无需改动
         self.process_text(text, config).await
     }
+
+    /// 发送文本处理请求（流式输出）
+    /// stream_tx: 可选的增量文本发送通道（每个 delta 分片调用一次 send）
+    /// 默认实现：回退到非流式处理（不产生增量分片）
+    async fn process_text_streaming(
+        &self,
+        text: &str,
+        config: &LlmConfig,
+        _stream_tx: Option<Sender<String>>,
+    ) -> Result<LlmResponse, String> {
+        self.process_text(text, config).await
+    }
 }

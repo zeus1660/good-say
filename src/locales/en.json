@@ -8,10 +8,20 @@
     "home": "Home",
     "memory": "History Records",
     "file": "File Transcription",
+    "meeting": "Live Translation",
     "models": "Voice Models",
     "provider": "AI Services",
     "dictionary": "Dictionary",
     "settings": "Settings"
+  },
+  "meeting": {
+    "tabs": {
+      "meeting": "Meeting",
+      "report": "Report",
+      "reportEmpty": "No meeting report yet",
+      "reportEmptyDesc": "Generate a summary report after the meeting ends, and it will be shown here"
+    },
+    "llmMissingHint": "The global LLM is not configured, so translations will show as \"Untranslated\". Configure a provider and API Key on the \"AI Service\" page, then start a meeting."
   },
   "settings": {
     "title": "Settings",
@@ -139,6 +149,10 @@
       "low": "Low Precision",
       "medium": "Medium Precision",
       "high": "High Precision"
+    },
+    "scenario": {
+      "streaming": "Best for real-time interpretation / meetings",
+      "nonStreaming": "Best for offline / full-segment transcription"
     },
     "descriptions": {
       "whisperTiny": "Best for quick testing, extremely fast but lower accuracy",
@@ -841,5 +855,36 @@
     "zu": "Zulu",
     "nb": "Norwegian Bokmål",
     "fil": "Filipino"
+  },
+  "onboarding": {
+    "meeting": {
+      "title": "Meeting Interpreting Onboarding",
+      "progress": "Step {{current}} / {{total}}",
+      "close": "Close",
+      "prev": "Back",
+      "skip": "Skip",
+      "next": "Next",
+      "done": "Done",
+      "goProvider": "Configure AI Service",
+      "goModels": "Download Model",
+      "backMeeting": "Back to Meeting",
+      "asrTitle": "Download a Speech Recognition (ASR) Model First",
+      "asrDesc": "Meeting interpreting needs a local ASR model to convert speech into text. No ASR model is selected yet. Go to the \"Voice Models\" page to download and select one (a streaming model is recommended for real-time segmented transcription).",
+      "welcomeTitle": "Configure the LLM",
+      "welcomeDesc": "The global LLM is not configured yet. In meeting interpreting, ASR \"listens\" and the LLM \"translates\"; without an LLM, all translations will show as \"Untranslated\".",
+      "providerTitle": "Configure on the \"AI Service\" Page",
+      "providerDesc": "Use the highlighted \"Select Provider\" entry and follow these steps:",
+      "providerStep1": "Select a provider (e.g. DeepSeek, Ark, Ollama)",
+      "providerStep2": "Enter your API Key (leave blank for local Ollama)",
+      "providerStep3": "Click \"Test Connection\", then choose a model",
+      "providerStep4": "Click \"Save & Select\" to enable it as the global LLM",
+      "doneTitle": "Configuration Complete!",
+      "doneDesc": "The global LLM is ready. You can start meeting interpreting now.",
+      "usageTitle": "Start Meeting Interpreting",
+      "usageDesc": "Select a downloaded ASR model, set the target language, click \"Start Meeting\" to begin real-time transcription and translation, and click \"End Meeting\" to finish. The page uses two columns: the left shows time-segmented transcription, the right streams the translation.",
+      "reportTitle": "Meeting Reports & Shortcuts",
+      "reportDesc": "Click \"Generate Meeting Summary Report\" to summarize the meeting; reports are saved to the meeting folder under the app data directory by default. You can change the location or export Markdown.",
+      "shortcutNote": "Shortcut: {{shortcut}} (start/stop the meeting quickly on the Meeting page)"
+    }
   }
 }

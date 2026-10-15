@@ -947,6 +947,8 @@ fn run_consumer(
                         end_ms: recognition.end_ms,
                     };
                     let _ = app_handle.emit_to("float-panel", "streaming-final-update", &event);
+                    // 【会议模式】广播到全局，供 meeting.rs 累积分段
+                    let _ = app_handle.emit("meeting-segment", &event);
                     log::debug!("[Partial/Final] Final result: index={}, version={}, text={}",
                         recognition.segment_index, recognition.version, recognition.text);
 
@@ -1263,6 +1265,8 @@ fn run_consumer(
                                             end_ms: recognition.end_ms,
                                         };
                                         let _ = app_handle.emit_to("float-panel", "streaming-final-update", &event);
+                                        // 【会议模式】广播到全局，供 meeting.rs 累积分段
+                                        let _ = app_handle.emit("meeting-segment", &event);
 
                                         if !recognition.text.is_empty() {
                                             if let Some(state) = app_handle.try_state::<crate::AppState>() {

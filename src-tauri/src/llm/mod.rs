@@ -119,4 +119,25 @@ impl LlmService {
             .process_text_with_progress(text, &self.config, progress_tx)
             .await
     }
+
+    /// 处理文本（流式输出）
+    /// stream_tx: 可选的增量文本发送通道（每个 delta 分片调用一次 send）
+    pub async fn process_text_streaming(
+        &self,
+        text: &str,
+        stream_tx: Option<Sender<String>>,
+    ) -> Result<LlmResponse, String> {
+        if !self.config.enabled {
+            return Ok(LlmResponse {
+                success: true,
+                text: text.to_string(),
+                error: None,
+                tokens_used: None,
+            });
+        }
+
+        self.provider
+            .process_text_streaming(text, &self.config, stream_tx)
+            .await
+    }
 }

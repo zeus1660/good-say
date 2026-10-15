@@ -10,7 +10,7 @@ use crate::llm::{
 };
 use log::{debug, info};
 use serde::{Deserialize, Serialize};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::mpsc;
 
@@ -23,6 +23,8 @@ pub struct LlmProcessRequest {
     pub model: Option<String>,
     /// 可选的温度参数覆盖
     pub temperature: Option<f32>,
+    /// 可选的系统提示词（prompt 通道），用于将模板/指令与正文分离
+    pub prompt: Option<String>,
 }
 
 /// LLM 健康检查响应
@@ -232,6 +234,10 @@ pub async fn llm_process_text(
     if let Some(temperature) = request.temperature {
         llm_config.temperature = temperature;
     }
+    // 应用系统提示词覆盖（prompt 通道，与流式命令 llm_process_text_stream 对齐）
+    if let Some(prompt) = request.prompt {
+        llm_config.system_prompt = prompt;
+    }
 
     // 获取超时时间（在 move 之前）
     let timeout_secs = llm_config.provider.timeout_secs;
@@ -243,6 +249,92 @@ pub async fn llm_process_text(
     tokio::time::timeout(timeout, llm_service.process_text(&request.text))
         .await
         .map_err(|_| format!("LLM 请求超时（{}秒）", timeout_secs))?
+}
+
+/// 处理文本（流式输出）
+/// 通过 `llm-stream-delta` 事件逐片推送增量文本：
+///   payload = { requestId: string, delta: string, done: boolean }
+/// 前端以 requestId 过滤，done=true 表示该请求结束。
+#[tauri::command]
+pub async fn llm_process_text_stream(
+    app: AppHandle,
+    services: State<'_, AppServices>,
+    llm_performance: State<'_, LlmPerformanceState>,
+    request: LlmProcessRequest,
+    request_id: String,
+    prompt: Option<String>,
+) -> Result<LlmResponse, String> {
+    info!(
+        "[LLM] Processing text stream: {} chars, request_id={}",
+        request.text.chars().count(),
+        request_id
+    );
+
+    let (mut llm_config, provider_meta, provider_instance) = build_llm_config_from_global(&services)?;
+
+    // 应用覆盖参数
+    if let Some(model) = request.model {
+        llm_config.provider.model = model;
+    }
+    if let Some(temperature) = request.temperature {
+        llm_config.temperature = temperature;
+    }
+    // 流式翻译的提示词由前端传入（meetingSecretary / translate 预设模板）
+    if let Some(p) = prompt {
+        llm_config.system_prompt = p;
+    }
+
+    let model_id = llm_config.provider.model.clone();
+    let start_time = Instant::now();
+    let text_len = request.text.chars().count() as u32;
+    let timeout_secs = llm_config.provider.timeout_secs;
+
+    let llm_service = LlmService::from_provider_instance(llm_config, provider_meta, provider_instance)?;
+
+    // 流式分片 channel：provider 每生成一个 delta 就 send 一次
+    let (stream_tx, mut stream_rx) = mpsc::channel::<String>(64);
+
+    // 后台任务：把分片转发为 Tauri 事件
+    let app_clone = app.clone();
+    let request_id_clone = request_id.clone();
+    let forward_task = tokio::spawn(async move {
+        while let Some(delta) = stream_rx.recv().await {
+            let payload = serde_json::json!({
+                "requestId": request_id_clone,
+                "delta": delta,
+                "done": false,
+            });
+            if let Err(e) = app_clone.emit("llm-stream-delta", &payload) {
+                log::warn!("[LLM] Failed to emit stream delta event: {}", e);
+            }
+        }
+    });
+
+    let result = tokio::time::timeout(
+        Duration::from_secs(timeout_secs as u64),
+        llm_service.process_text_streaming(&request.text, Some(stream_tx)),
+    )
+    .await
+    .map_err(|_| format!("LLM 流式请求超时（{}秒）", timeout_secs))?;
+
+    // 通知前端该请求已结束（无论成败）
+    let _ = forward_task.await;
+    let done_payload = serde_json::json!({
+        "requestId": request_id,
+        "delta": "",
+        "done": true,
+    });
+    let _ = app.emit("llm-stream-delta", &done_payload);
+
+    // 记录性能数据
+    let elapsed_ms = start_time.elapsed().as_millis() as f64;
+    llm_performance.0.record(&model_id, text_len, elapsed_ms);
+    info!(
+        "[LLM] Stream completed in {:.0}ms for {} chars",
+        elapsed_ms, text_len
+    );
+
+    result
 }
 
 /// 处理文本（按场景 ID，使用全局 LLM 配置 + 场景提示词）

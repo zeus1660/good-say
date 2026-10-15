@@ -45,6 +45,7 @@ mod dictionary;
 mod history;
 mod llm;
 mod log_settings;
+mod meeting;
 mod model_manager;
 mod paths;
 mod performance;
@@ -1469,7 +1470,12 @@ async fn start_vad_recording(app: AppHandle, scene_id: String) -> Result<(), Str
     info!("[TIMING] [Main] start_vad_recording 命令入口 - at: {}ms (from start: 0ms)", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
 
     // 试用模式强制兜底：试用中且已用满 8 次 → 拒绝录音；未超限则 used+1 并持久化（计数唯一落在 Rust 层）
-    activation::check_and_consume_trial().map_err(|e| e.to_string())?;
+    // 会议模式豁免：会议模式录音不计入试用次数
+    if meeting::is_active() {
+        info!("[Meeting] 会议模式录音，跳过试用计数");
+    } else {
+        activation::check_and_consume_trial().map_err(|e| e.to_string())?;
+    }
 
     // Get VAD model path from Application directory
     let vad_model_path = resolve_resource_path("resources/models/silero_vad_v6.2.1_16k.onnx")?;
@@ -1671,6 +1677,12 @@ async fn stop_vad_recording(app: AppHandle) -> Result<(), String> {
     // 流式模式下音频已通过流式转录处理
     if is_streaming_mode {
         info!("[Capture] Streaming mode: audio already processed");
+        // 会议模式：按配置决定是否落盘会议音频
+        if meeting::is_active() {
+            if let Some(path) = meeting::persist_meeting_audio(&samples, 16000) {
+                info!("[Meeting] 会议音频已落盘: {}", path);
+            }
+        }
         return Ok(());
     }
 
@@ -2259,6 +2271,9 @@ fn main() {
             start_vad_recording,
             stop_vad_recording,
             cancel_recording,
+            // 会议模式命令
+            meeting::start_meeting_recording,
+            meeting::stop_meeting_recording,
             set_streaming_mode,
             preinit_audio_capture,
             // ESC cancel shortcut commands
@@ -2299,6 +2314,7 @@ fn main() {
             commands::llm::llm_health_check,
             commands::llm::llm_list_models,
             commands::llm::llm_process_text,
+            commands::llm::llm_process_text_stream,
             commands::llm::llm_process_text_for_scene,
             commands::llm::llm_process_text_for_scene_with_progress,
             commands::llm::get_llm_profile,
@@ -2419,7 +2435,7 @@ fn main() {
             let main_window = WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
                 .title("妙话·GoodSay - 语音输入")
                 .inner_size(1200.0, 820.0)
-                .min_inner_size(800.0, 600.0)
+                .min_inner_size(900.0, 640.0)
                 .resizable(true)
                 .fullscreen(false)
                 .decorations(false)

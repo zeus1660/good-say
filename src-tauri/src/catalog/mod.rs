@@ -352,6 +352,23 @@ struct RemoteModelItem {
     accuracy_score: Option<u32>,
     #[serde(default)]
     speed_score: Option<u32>,
+    /// 服务端形式：`variants`（全量化版本数组）
+    #[serde(default)]
+    variants: Option<Vec<RemoteQuantVariant>>,
+}
+
+/// 远程量化版本条目（服务端 variants 数组元素）
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteQuantVariant {
+    #[serde(default)]
+    quantization: String,
+    #[serde(default)]
+    filename: String,
+    #[serde(default)]
+    size_bytes: u64,
+    #[serde(default)]
+    is_recommended: bool,
 }
 
 /// 远程下载源条目（契约形式）
@@ -407,32 +424,55 @@ fn remote_to_catalog_model(item: RemoteModelItem, builtin: Option<&CatalogModel>
         }
     }
 
-    // 量化变体：优先内置 files；远程无 files 时按 quantization 构造单变体
-    let files = builtin.and_then(|b| b.files.clone()).or_else(|| {
-        item.quantization.as_ref().map(|quant| {
-            let filename = item
-                .download_url
-                .as_ref()
-                .and_then(|u| u.rsplit('/').next().filter(|s| !s.is_empty()))
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| {
-                    format!("{}-{}.gguf", item.id.to_lowercase(), quant.to_lowercase())
-                });
-            vec![CatalogFile {
-                filename: filename.to_string(),
-                quant: quant.clone(),
-                size_bytes: item
-                    .file_size
-                    .as_deref()
-                    .and_then(parse_size_to_bytes)
-                    .unwrap_or(0),
-            }]
+    // 量化变体：优先远程 variants（全量化版本），其次内置 files，最后按 quantization 构造单变体
+    let files = item
+        .variants
+        .as_ref()
+        .filter(|vs| !vs.is_empty())
+        .map(|vs| {
+            vs.iter()
+                .filter(|v| !v.filename.trim().is_empty())
+                .map(|v| CatalogFile {
+                    filename: v.filename.clone(),
+                    quant: v.quantization.clone(),
+                    size_bytes: v.size_bytes,
+                })
+                .collect::<Vec<_>>()
         })
-    });
+        .filter(|files| !files.is_empty())
+        .or_else(|| builtin.and_then(|b| b.files.clone()))
+        .or_else(|| {
+            item.quantization.as_ref().map(|quant| {
+                let filename = item
+                    .download_url
+                    .as_ref()
+                    .and_then(|u| u.rsplit('/').next().filter(|s| !s.is_empty()))
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| {
+                        format!("{}-{}.gguf", item.id.to_lowercase(), quant.to_lowercase())
+                    });
+                vec![CatalogFile {
+                    filename: filename.to_string(),
+                    quant: quant.clone(),
+                    size_bytes: item
+                        .file_size
+                        .as_deref()
+                        .and_then(parse_size_to_bytes)
+                        .unwrap_or(0),
+                }]
+            })
+        });
 
+    // 推荐量化：优先服务端 quantization，其次 variants 中 is_recommended，再内置兜底
     let default_quant = item
         .quantization
         .clone()
+        .or_else(|| {
+            item.variants
+                .as_ref()
+                .and_then(|vs| vs.iter().find(|v| v.is_recommended))
+                .map(|v| v.quantization.clone())
+        })
         .or_else(|| builtin.and_then(|b| b.default_quant.clone()));
 
     CatalogModel {
@@ -623,6 +663,7 @@ mod tests {
             languages: Vec::new(),
             accuracy_score: None,
             speed_score: None,
+            variants: None,
         }];
         let merged = merge_catalogs(remote);
 
@@ -666,6 +707,7 @@ mod tests {
             languages: vec!["zh".to_string(), "en".to_string()],
             accuracy_score: Some(80),
             speed_score: Some(90),
+            variants: None,
         }];
         let merged = merge_catalogs(remote);
         let m = merged
@@ -703,12 +745,88 @@ mod tests {
             languages: Vec::new(),
             accuracy_score: None,
             speed_score: None,
+            variants: None,
         }];
         let merged = merge_catalogs(remote);
         assert!(
             merged.iter().all(|m| m.id != "no-download-model"),
             "remote model without download info should be skipped"
         );
+    }
+
+    #[test]
+    fn remote_variants_override_builtin_files() {
+        // 远程提供全量化 variants：应覆盖内置 files，并解析 isRecommended 为默认量化
+        let remote = vec![RemoteModelItem {
+            id: "parakeet-tdt-0.6b-v3".to_string(),
+            name: "Parakeet TDT 0.6B v3".to_string(),
+            description: None,
+            source: Some("ModelScope".to_string()),
+            download_url: Some("https://modelscope.cn/models/voconly/parakeet-tdt-0.6b-v3-gguf/resolve/main/parakeet-tdt-0.6b-v3-Q8_0.gguf".to_string()),
+            download_urls: None,
+            file_size: Some("705MB".to_string()),
+            quantization: Some("Q8_0".to_string()),
+            scene_tag: Some("streaming".to_string()),
+            streaming: None,
+            languages: Vec::new(),
+            accuracy_score: None,
+            speed_score: None,
+            variants: Some(vec![
+                RemoteQuantVariant {
+                    quantization: "Q4_K_M".to_string(),
+                    filename: "parakeet-tdt-0.6b-v3-Q4_K_M.gguf".to_string(),
+                    size_bytes: 485425504,
+                    is_recommended: false,
+                },
+                RemoteQuantVariant {
+                    quantization: "Q8_0".to_string(),
+                    filename: "parakeet-tdt-0.6b-v3-Q8_0.gguf".to_string(),
+                    size_bytes: 739508576,
+                    is_recommended: true,
+                },
+            ]),
+        }];
+        let merged = merge_catalogs(remote);
+        let m = merged
+            .iter()
+            .find(|m| m.id == "parakeet-tdt-0.6b-v3")
+            .expect("remote model should be merged");
+        let files = m.files.as_ref().expect("variants should be built");
+        assert_eq!(files.len(), 2, "远程 variants 应生成全量化文件列表");
+        assert_eq!(files[0].quant, "Q4_K_M");
+        assert_eq!(files[0].size_bytes, 485425504);
+        assert_eq!(files[1].quant, "Q8_0");
+        // isRecommended 生效：default_quant 优先推荐版本
+        assert_eq!(m.default_quant.as_deref(), Some("Q8_0"));
+    }
+
+    #[test]
+    fn remote_variants_empty_falls_back_to_builtin() {
+        // 远程 variants 为空数组：应回退内置 files，不丢失量化版本
+        let remote = vec![RemoteModelItem {
+            id: "Qwen3-ASR-1.7B".to_string(),
+            name: "Qwen3-ASR 1.7B".to_string(),
+            description: None,
+            source: None,
+            download_url: None,
+            download_urls: None,
+            file_size: None,
+            quantization: None,
+            scene_tag: None,
+            streaming: None,
+            languages: Vec::new(),
+            accuracy_score: None,
+            speed_score: None,
+            variants: Some(Vec::new()),
+        }];
+        let merged = merge_catalogs(remote);
+        let m = merged
+            .iter()
+            .find(|m| m.id == "Qwen3-ASR-1.7B")
+            .expect("remote model should be merged");
+        let files = m.files.as_ref().expect("builtin files fallback");
+        assert_eq!(files.len(), 3, "内置全量化版本应完整保留");
+        assert_eq!(m.default_quant.as_deref(), Some("Q8_0"));
     }
 
     #[test]

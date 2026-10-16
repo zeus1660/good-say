@@ -62,7 +62,7 @@ function mergeConfig(data: Partial<AboutConfig>): AboutConfig {
 }
 
 /** 读取本地缓存的关于配置（上一次成功下发），无缓存或解析失败返回 null */
-function readCache(): AboutConfig | null {
+export function readAboutCache(): AboutConfig | null {
   try {
     const raw = localStorage.getItem(ABOUT_CACHE_KEY);
     if (!raw) return null;
@@ -76,7 +76,7 @@ async function fetchRemote(): Promise<AboutConfig | null> {
   const serverUrl = getBrandServerUrl();
   if (!serverUrl) {
     // 未启用远程下发：优先回退上次成功下发的缓存，无缓存才走本地默认
-    return readCache() ?? null;
+    return readAboutCache() ?? null;
   }
 
   const controller = new AbortController();
@@ -102,7 +102,7 @@ async function fetchRemote(): Promise<AboutConfig | null> {
     return merged;
   } catch (err) {
     log.warn('About config fetch failed, use cache/default: ' + String(err));
-    return readCache() ?? null;
+    return readAboutCache() ?? null;
   } finally {
     clearTimeout(timer);
   }

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import UpdateDialog from '../UpdateDialog';
 import { checkForUpdates, getCurrentVersion } from '../../services/updater';
-import { fetchAboutConfig, type AboutConfig } from '../../services/about';
+import { fetchAboutConfig, readAboutCache, type AboutConfig } from '../../services/about';
 import type { RemoteVersionInfo } from '../../types/updater';
 
 const APP_NAME = '妙话·GoodSay';
@@ -31,9 +31,10 @@ export default function SettingsAbout({ onUpdateAvailable, initialAbout }: Setti
   const [showUpdateDialog, setShowUpdateDialog] = useState(false);
   const [updateVersionInfo, setUpdateVersionInfo] = useState<RemoteVersionInfo | null>(null);
   const [currentVersion, setCurrentVersion] = useState<string>('');
-  // 服务端下发的关于配置（未启用/失败时为 null，回退本地默认）
-  const [about, setAbout] = useState<AboutConfig | null>(
-    initialAbout === undefined ? null : initialAbout,
+  // 服务端下发的关于配置（未启用/失败时回退本地缓存；缓存也没有时为 null 走本地默认）
+  // 首屏优先 initialAbout 启动快照，其次本地缓存，避免打开瞬间闪硬编码默认值
+  const [about, setAbout] = useState<AboutConfig | null>(() =>
+    initialAbout !== undefined ? initialAbout : readAboutCache(),
   );
 
   // Fetch current version on mount

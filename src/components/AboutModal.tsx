@@ -2,7 +2,7 @@ import { useEffect, useCallback, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useBrandConfig } from '../hooks/useBrand';
-import { fetchAboutConfig, DEFAULT_ABOUT_CONFIG, type AboutConfig } from '../services/about';
+import { fetchAboutConfig, readAboutCache, DEFAULT_ABOUT_CONFIG, type AboutConfig } from '../services/about';
 import { getCurrentVersion } from '../services/updater';
 
 interface AboutModalProps {
@@ -18,13 +18,13 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
   const [about, setAbout] = useState<AboutConfig | null>(null);
   const [version, setVersion] = useState('');
 
-  // 打开弹窗时拉取远程关于配置（失败/未配置保持 null，回退本地默认）
+  // 打开弹窗时：先同步读本地缓存作首屏（无缓存保持 null），再异步拉取远程配置覆盖
   useEffect(() => {
     if (!isOpen) return;
     let alive = true;
-    setAbout(null);
+    setAbout(readAboutCache());
     fetchAboutConfig().then((cfg) => {
-      if (alive) setAbout(cfg);
+      if (alive && cfg) setAbout(cfg);
     });
     // 版本号始终用本地值，不从服务端下发
     getCurrentVersion().then((v) => {

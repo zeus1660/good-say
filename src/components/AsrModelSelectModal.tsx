@@ -127,7 +127,7 @@ function AsrModelSelectModal({
             selectedModelId={selectedModelId}
             onSelect={onSelect}
             onClose={onClose}
-            layout="single"
+            layout="accordion"
           />
         </div>
         {/* 精度选择提示 */}

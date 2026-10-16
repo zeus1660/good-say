@@ -36,7 +36,8 @@ function fmtCompactClock(ms: number): string {
 export default function MeetingFloatingIndicator({ onRestore, onStop }: MeetingFloatingIndicatorProps) {
   const [state, setState] = useState<MeetingSessionState>(meetingService.getState());
   const [elapsed, setElapsed] = useState(0);
-  const [minimized, setMinimized] = useState(false);
+  // 默认收起为底部 Dock 药丸形态，点击才展开详情（修复初始展开成大窗口的问题）
+  const [minimized, setMinimized] = useState(true);
   const timerRef = useRef<number | null>(null);
 
   // 订阅会议会话状态
@@ -72,7 +73,9 @@ export default function MeetingFloatingIndicator({ onRestore, onStop }: MeetingF
     : lastSegment?.text.trim() ?? '正在聆听…';
 
   const indicator = (
-    <div className="fixed bottom-4 right-4 z-40 select-none">
+    // 内联 style 兜底 fixed 定位：防止 WebView 首帧 Tailwind 类未就绪时
+    // 固定定位失效、悬浮窗按块级占满宽度渲染成巨大窗口
+    <div className="fixed bottom-4 right-4 z-40 select-none" style={{ position: 'fixed', right: 16, bottom: 16, zIndex: 40 }}>
       {minimized ? (
         // 药丸模式：状态点 + 时长 + 展开按钮
         <div className="flex items-center gap-2 pl-3 pr-2 py-2 rounded-full border border-gray-200 shadow-xl bg-white/95">
@@ -95,14 +98,15 @@ export default function MeetingFloatingIndicator({ onRestore, onStop }: MeetingF
         </div>
       ) : (
         // 展开模式：状态 / 时长 / 当前分段 / 操作按钮
-        <div className="w-72 rounded-2xl border border-gray-200 shadow-xl bg-white/95 overflow-hidden">
+        // 尺寸上限：max-w-[400px] / max-h-[480px]，不遮挡主界面；内容超限时内部滚动
+        <div className="w-72 max-w-[400px] max-h-[480px] rounded-2xl border border-gray-200 shadow-xl bg-white/95 overflow-hidden flex flex-col">
           <div className="flex items-center gap-2 px-3 py-2 border-b border-gray-200 bg-white/80">
             <span
               className={`w-2.5 h-2.5 rounded-full ${isTranslating ? 'bg-blue-500 animate-pulse' : 'bg-red-500 animate-pulse'}`}
               title={isTranslating ? '翻译中' : '录音中'}
             />
             <span className="text-xs font-semibold text-brand-deep">
-              {isTranslating ? '会议翻译中' : '会议录音中'}
+              {isTranslating ? '同传翻译中' : '同传录音中'}
             </span>
             <span className="text-xs text-brand/60 font-mono tabular-nums">{fmtCompactClock(elapsed)}</span>
             <div className="flex-1" />
@@ -117,7 +121,7 @@ export default function MeetingFloatingIndicator({ onRestore, onStop }: MeetingF
             </button>
             <button
               onClick={onStop}
-              title="结束会议"
+              title="结束同传"
               className="w-6 h-6 flex items-center justify-center text-red-500 hover:text-red-600 rounded-full hover:bg-red-50"
             >
               <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="currentColor">
@@ -126,13 +130,13 @@ export default function MeetingFloatingIndicator({ onRestore, onStop }: MeetingF
             </button>
             <button
               onClick={onRestore}
-              title="还原会议面板"
+              title="还原同传面板"
               className="px-2.5 py-1 text-xs font-medium text-white bg-brand-mint rounded-lg hover:opacity-90"
             >
               还原
             </button>
           </div>
-          <div className="px-3 py-2">
+          <div className="px-3 py-2 min-h-0 overflow-y-auto">
             <div className="text-[10px] text-brand/50 mb-0.5">
               {lastTranslation ? '译文' : '当前转写'}（第 {state.segments.length} 段）
             </div>

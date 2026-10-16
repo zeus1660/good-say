@@ -47,10 +47,12 @@ mod llm;
 mod log_settings;
 mod meeting;
 mod model_manager;
+mod network;
 mod paths;
 mod performance;
 mod permissions;
 mod presets;
+mod report_fs;
 mod updater;
 mod utils; // Crash report module for enhanced crash tracking
 
@@ -2050,6 +2052,22 @@ fn build_console_filter() -> env_filter::Filter {
     builder.build()
 }
 
+/// 将文件/目录移入系统回收站（trash crate）。
+/// 用于报告库删除主题文件夹等场景：删除可逆，避免永久丢失。
+/// 逐条尝试，失败项跳过并在服务端日志输出，返回成功移除的数量。
+#[tauri::command]
+fn remove_to_trash(paths: Vec<String>) -> Result<i32, String> {
+    let mut removed = 0i32;
+    for p in &paths {
+        let pb = std::path::PathBuf::from(p);
+        match trash::delete(&pb) {
+            Ok(_) => removed += 1,
+            Err(e) => eprintln!("[remove_to_trash] 移入回收站失败 {}: {}", p, e),
+        }
+    }
+    Ok(removed)
+}
+
 fn main() {
     let main_start = Instant::now();
     info!("[STARTUP] ===== 应用启动开始 =====");
@@ -2256,6 +2274,7 @@ fn main() {
             activation::clear_trial,
             activation::deactivate,
             get_model_storage_path,
+            network::probe_brand_server,
             config_exists,
             show_window,
             hide_window,
@@ -2274,6 +2293,16 @@ fn main() {
             // 会议模式命令
             meeting::start_meeting_recording,
             meeting::stop_meeting_recording,
+            remove_to_trash,
+            // 报告库文件读写 command（绕过 fs scope，std::fs 直写）
+            report_fs::ensure_report_dir,
+            report_fs::ensure_topic_folder,
+            report_fs::save_report_file,
+            report_fs::read_report_file,
+            report_fs::list_report_files,
+            report_fs::rename_path,
+            report_fs::open_path,
+            report_fs::list_audio_files,
             set_streaming_mode,
             preinit_audio_capture,
             // ESC cancel shortcut commands
@@ -2435,7 +2464,7 @@ fn main() {
             let main_window = WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
                 .title("妙话·GoodSay - 语音输入")
                 .inner_size(1200.0, 820.0)
-                .min_inner_size(900.0, 640.0)
+                .min_inner_size(1100.0, 700.0)
                 .resizable(true)
                 .fullscreen(false)
                 .decorations(false)
@@ -2696,6 +2725,18 @@ fn main() {
             info!("[STARTUP] 准备后台初始化线程（等待前端就绪）...");
             let preload_thread_start = Instant::now();
             let app_for_preload = app.handle().clone();
+
+            // 十九测：启动时异步拉取远程模型清单（远程覆盖同 id + 内置兜底，失败静默回退）
+            let app_for_catalog = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                crate::catalog::refresh_catalog_from_remote().await;
+                // 远程清单已合并，使 ASR 模型缓存失效以便下次重建
+                if let Some(state) = app_for_catalog.try_state::<AppServices>() {
+                    if let Ok(cache) = state.asr_models_cache.lock() {
+                        cache.invalidate();
+                    }
+                }
+            });
 
             // 创建通道用于通知前端就绪
             let (ready_tx, ready_rx) = std::sync::mpsc::channel::<()>();

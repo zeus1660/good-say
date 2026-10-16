@@ -195,7 +195,12 @@ export interface MeetingConfig {
   meetingTopic?: string;
   /** 会议报告元信息：参会人员（会前/会中可提前编辑，生成报告时带入模板） */
   meetingParticipants?: string;
+  /** 会议场景预设（默认 meeting；影响面板标题、报告模板与元信息字段、报告归档标识） */
+  scene?: MeetingSceneType;
 }
+
+/** 会议场景预设类型：影响面板标题、报告模板与元信息字段、报告归档标识 */
+export type MeetingSceneType = 'meeting' | 'course' | 'lecture' | 'other';
 
 // 麦克风设备
 export interface MicrophoneDevice {

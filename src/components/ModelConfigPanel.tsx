@@ -493,7 +493,7 @@ export default function ModelConfigPanel({
             onDownload={onDownload}
             onDownloadCancel={onDownloadCancel}
             currentLanguage={currentLanguage}
-            layout="grid"
+            layout="accordion"
             modelQuantPrefs={modelQuantPrefs}
             onQuantPrefChange={onQuantPrefChange}
           />

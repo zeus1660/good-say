@@ -6,6 +6,10 @@ interface MeetingMetaModalProps {
   required: boolean;
   title: string;
   description?: string;
+  /** 元信息字段1标签（按场景变化：会议→会议主题、课程→课程名、讲座→讲座主题、其他→自定义名称） */
+  field1Label?: string;
+  /** 元信息字段2标签（按场景变化：会议→参会人员、课程→讲师、讲座→主讲人、其他→备注） */
+  field2Label?: string;
   initialTopic?: string;
   initialParticipants?: string;
   confirmText?: string;
@@ -26,6 +30,8 @@ export default function MeetingMetaModal({
   required,
   title,
   description,
+  field1Label = '会议主题',
+  field2Label = '参会人员',
   initialTopic = '',
   initialParticipants = '',
   confirmText = '保存',
@@ -93,7 +99,7 @@ export default function MeetingMetaModal({
           )}
           <div>
             <label htmlFor="meeting-meta-topic" className="block text-xs font-medium text-brand/80 mb-1.5">
-              会议主题
+              {field1Label}
             </label>
             <input
               id="meeting-meta-topic"
@@ -106,12 +112,12 @@ export default function MeetingMetaModal({
               className="w-full px-3 py-2.5 text-sm text-gray-800 bg-white/80 border border-brand-line/60 rounded-lg outline-none focus:border-brand-mint placeholder:text-gray-300"
             />
             {required && topicEmpty && (
-              <p className="mt-1 text-[10px] text-red-500">生成报告需要填写会议主题</p>
+              <p className="mt-1 text-[10px] text-red-500">生成报告需要填写{field1Label}</p>
             )}
           </div>
           <div>
             <label htmlFor="meeting-meta-participants" className="block text-xs font-medium text-brand/80 mb-1.5">
-              参会人员
+              {field2Label}
             </label>
             <input
               id="meeting-meta-participants"
@@ -123,7 +129,7 @@ export default function MeetingMetaModal({
               className="w-full px-3 py-2.5 text-sm text-gray-800 bg-white/80 border border-brand-line/60 rounded-lg outline-none focus:border-brand-mint placeholder:text-gray-300"
             />
             {required && participantsEmpty && (
-              <p className="mt-1 text-[10px] text-red-500">生成报告需要填写参会人员</p>
+              <p className="mt-1 text-[10px] text-red-500">生成报告需要填写{field2Label}</p>
             )}
           </div>
         </div>

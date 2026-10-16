@@ -151,24 +151,29 @@ pub fn start_meeting_recording(
         if !s.active {
             return;
         }
-        // 去重/覆盖保护：
-        // - 非流式分段事件：segment_index 递增且 end_ms 各不相同，正常 push；
-        // - 流式会议事件（streaming.rs 广播，index 固定 0、end_ms 固定 0）：
-        //   同一 index 的新版本表示文本仍在增长/定稿，用新文本覆盖最新段，
-        //   保证 stop_meeting_recording 返回的 transcript 拿到最终完整文本。
-        if let Some(last) = s.segments.last() {
-            if last.segment_index == payload.segment_index && last.end_ms == payload.end_ms {
-                if let Some(last) = s.segments.last_mut() {
-                    last.text = payload.text.clone();
-                }
-                debug!(
-                    "[Meeting] 覆盖分段 index={} version={} len={}",
-                    payload.segment_index,
-                    payload.version,
-                    payload.text.len()
-                );
-                return;
-            }
+        // 去重/覆盖保护：segment_index 是段的唯一标识。
+        // - 流式会议事件（streaming.rs 广播）：同一 index 会在文本增量 / 节流 /
+        //   finalize 时多次广播（version 递增，end_ms 随会话递增）。必须按 index
+        //   覆盖最新文本与时间戳，**不能要求 end_ms 相同**——否则同 index 不同
+        //   end_ms 的覆盖广播会被当成新段 push，导致 stop 后 transcript 出现大量
+        //   重复段（结束会议后原文/译文重复、时间戳虚增）。
+        // - 非流式分段事件：segment_index 严格递增，同 index 只出现一次，覆盖逻辑无副作用。
+        if let Some(existing) = s
+            .segments
+            .iter_mut()
+            .rev()
+            .find(|x| x.segment_index == payload.segment_index)
+        {
+            existing.text = payload.text.clone();
+            existing.start_ms = payload.start_ms;
+            existing.end_ms = payload.end_ms;
+            debug!(
+                "[Meeting] 覆盖分段 index={} version={} len={}",
+                payload.segment_index,
+                payload.version,
+                payload.text.len()
+            );
+            return;
         }
         s.segments.push(MeetingSegment {
             segment_index: payload.segment_index,
@@ -284,10 +289,35 @@ pub fn persist_meeting_audio(samples: &[f32], sample_rate: u32) -> Option<String
     Some(path_str)
 }
 
-/// 会议音频目录：user_data_dir/meeting
+/// 会议音频目录：user_data_dir/meeting/音频/<日期>（按天归档）
 fn meeting_dir() -> Result<PathBuf, String> {
     let base = crate::paths::user_data_dir()?;
-    Ok(base.join("meeting"))
+    let day = format_day(unix_secs_now());
+    Ok(base.join("meeting").join("音频").join(day))
+}
+
+/// 当前 Unix 秒（无外部时间库依赖）
+fn unix_secs_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Unix 秒 → 公历日期字符串 YYYY-MM-DD（Howard Hinnant 算法，无外部依赖）
+fn format_day(secs: i64) -> String {
+    let days = secs.div_euclid(86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{:04}-{:02}-{:02}", year, m, d)
 }
 
 /// 写 WAV（与 main.rs write_wav_file 相同实现，供 lib 侧复用）

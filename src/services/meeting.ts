@@ -23,6 +23,12 @@ import { startVadRecording, stopVadRecording, setStreamingMode } from './audio';
 import { switchAsrModel } from './whisper';
 import { getAsrModelList, loadConfig, saveConfig } from './config';
 import { getFullModelId } from '../types';
+import {
+  QUICK_MODE_VALUE,
+  getSceneMetaZh,
+  getScenePromptTemplate,
+  type MeetingSceneMode,
+} from './meetingScenes';
 import { createLogger } from './log';
 
 const log = createLogger('Meeting');
@@ -241,8 +247,13 @@ class MeetingService {
       // 2. 停止后端会话并取权威分段
       const transcript = await invoke<MeetingTranscript>('stop_meeting_recording');
       if (transcript && Array.isArray(transcript.segments)) {
-        // 以后端累积结果为准
-        this.state.segments = transcript.segments.map((s) => ({
+        // 以后端累积结果为准；按 segmentIndex 去重（保留每条 index 最后一条），
+        // 防御历史版本/异常路径下同 index 重复段污染，避免渲染出重复原文/译文。
+        const byIndex = new Map<number, (typeof transcript.segments)[number]>();
+        for (const seg of transcript.segments) {
+          byIndex.set(seg.segmentIndex, seg);
+        }
+        this.state.segments = [...byIndex.values()].map((s) => ({
           segmentIndex: s.segmentIndex,
           version: s.version,
           text: s.text,
@@ -279,8 +290,12 @@ class MeetingService {
     }
   }
 
-  /** 生成会议总结报告（复用 meetingSecretary 提示词预设 + 现有 LLM provider） */
-  async generateReport(topic?: string, participants?: string): Promise<string | null> {
+  /** 生成同传总结报告（按场景模式区分模板与元信息字段；meeting 场景复用 meetingSecretary 预设，quick 用通用模板） */
+  async generateReport(
+    topic?: string,
+    participants?: string,
+    scene?: MeetingSceneMode,
+  ): Promise<string | null> {
     try {
       const segments = this.state.segments;
       if (segments.length === 0) {
@@ -288,23 +303,32 @@ class MeetingService {
         return null;
       }
 
+      const mode: MeetingSceneMode = scene ?? QUICK_MODE_VALUE;
       const presets = await getLlmPromptPresets();
-      const template = presets?.meetingSecretary || '';
+      // quick 用通用模板；meeting 优先复用 meetingSecretary 预设；课程/讲座/其他用场景化引导模板
+      const scenePrompt = getScenePromptTemplate(mode);
+      const template =
+        mode === QUICK_MODE_VALUE
+          ? scenePrompt
+          : mode === 'meeting'
+            ? presets?.meetingSecretary || scenePrompt
+            : scenePrompt || presets?.meetingSecretary || '';
       const body = segments
         .map((s) => `[${fmtClock(s.startMs)} - ${fmtClock(s.endMs)}] ${s.text.trim()}`)
         .join('\n');
 
-      // 【报告元信息】把已填写的会议主题/参会人员带入生成模板（作为转录正文前缀），
-      // 让 LLM 在总结时感知元信息并落进报告结构（如标题、参会人段落）。
+      // 【报告元信息】把已填写的场景字段（主题/参会人、课程名/讲师等）带入生成模板
+      // （作为转录正文前缀），让 LLM 在总结时感知元信息并落进报告结构。
+      const meta = getSceneMetaZh(mode);
       const metaLines: string[] = [];
-      if (topic && topic.trim()) metaLines.push(`会议主题：${topic.trim()}`);
-      if (participants && participants.trim()) metaLines.push(`参会人员：${participants.trim()}`);
+      if (topic && topic.trim()) metaLines.push(`${meta.field1}：${topic.trim()}`);
+      if (participants && participants.trim()) metaLines.push(`${meta.field2}：${participants.trim()}`);
       const metaBlock = metaLines.length > 0 ? `${metaLines.join('\n')}\n\n` : '';
 
-      // prompt 通道：meetingSecretary 模板走 system 提示词，转录正文走 text，LLM 真正参与总结
+      // prompt 通道：场景模板走 system 提示词，转录正文走 text，LLM 真正参与总结
       const systemPrompt = template
         ? template
-        : `请将以下会议转录内容整理为标准会议纪要（Markdown）`;
+        : `请将以下${mode === QUICK_MODE_VALUE ? '同传' : mode === 'meeting' ? '会议' : mode === 'course' ? '课堂' : mode === 'lecture' ? '讲座' : '录音'}转录内容整理为标准记录文档（Markdown）`;
       const inputText = metaBlock + body;
 
       const resp = await processText(inputText, { prompt: systemPrompt });

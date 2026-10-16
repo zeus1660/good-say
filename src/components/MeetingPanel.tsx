@@ -9,14 +9,45 @@
  * 录音由 meetingService 内部编排 VAD 录音。
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { meetingService, subscribeMeeting, type MeetingSessionState } from '../services/meeting';
+import { invoke } from '../utils/tauri';
 import { loadConfig, saveConfig, getAsrModelList, type AsrModelWithStatus } from '../services/config';
 import { subscribeToDownloadComplete } from '../services/downloader';
 import { useToast } from './ui/Toast';
 import MeetingMetaModal from './ui/MeetingMetaModal';
+import ConfirmModal from './ui/ConfirmModal';
+import {
+  MEETING_SCENES,
+  QUICK_MODE_VALUE,
+  getSceneMetaZh,
+  getSceneTitleKey,
+  type MeetingSceneMode,
+} from '../services/meetingScenes';
+import type { MeetingSceneType } from '../types';
+import {
+  UNCATEGORIZED,
+  PAGE_SIZE,
+  ensureReportDir,
+  ensureTopicFolder,
+  listReportFolders,
+  listReportsInFolder,
+  migrateLegacyReports,
+  createReportFolder,
+  renameReportFolder,
+  renameFile,
+  readReportFile,
+  removeToTrash,
+  buildReportFilename,
+  listAudioFiles,
+  openPath,
+  type ReportFolderItem,
+  type ReportFileItem,
+  type AudioFileItem,
+} from '../services/reportLibrary';
 import { createLogger } from '../services/log';
 
 const log = createLogger('MeetingPanel');
@@ -46,9 +77,83 @@ function fmtClock(ms: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+/** 自绘圆形勾选框（多选状态） */
+function CheckCircle({ checked, onToggle, className = '' }: { checked: boolean; onToggle: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+      className={`shrink-0 w-4 h-4 rounded-full border flex items-center justify-center transition-colors duration-150 ${
+        checked ? 'bg-brand-mint border-brand-mint' : 'bg-white/80 border-brand/30 hover:border-brand/60'
+      } ${className}`}
+    >
+      {checked && (
+        <svg className="w-2.5 h-2.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+        </svg>
+      )}
+    </button>
+  );
+}
+
+/** 自绘分页条（列表页 / 文件夹详情 / 音频视图共用） */
+function PaginationBar({
+  page,
+  totalPages,
+  onPrev,
+  onNext,
+  prevLabel,
+  nextLabel,
+}: {
+  page: number;
+  totalPages: number;
+  onPrev: () => void;
+  onNext: () => void;
+  prevLabel: string;
+  nextLabel: string;
+}) {
+  if (totalPages <= 1) return null;
+  return (
+    <div className="mt-3 flex shrink-0 items-center justify-center gap-2 border-t border-brand-line/40 pt-3">
+      <button
+        onClick={onPrev}
+        disabled={page <= 1}
+        className="px-3 py-1 text-xs font-medium text-brand border border-brand-line/60 bg-white/60 rounded-lg hover:bg-brand-mint/10 disabled:opacity-40 transition-colors duration-150"
+      >
+        {prevLabel}
+      </button>
+      <span className="text-xs text-brand/60 tabular-nums">{page} / {totalPages}</span>
+      <button
+        onClick={onNext}
+        disabled={page >= totalPages}
+        className="px-3 py-1 text-xs font-medium text-brand border border-brand-line/60 bg-white/60 rounded-lg hover:bg-brand-mint/10 disabled:opacity-40 transition-colors duration-150"
+      >
+        {nextLabel}
+      </button>
+    </div>
+  );
+}
+
+/** 批量删除确认对象（三处多选批量删除共用 ConfirmModal） */
+interface BatchDeletePayload {
+  paths: string[];
+  titleKey: string;
+  messageKey: string;
+  /** 供插值使用 */
+  params: Record<string, string | number>;
+}
+
 /** 应用内快捷键提示文案（macOS 显示 ⌘，其他平台显示 Ctrl） */
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
 const MEETING_SHORTCUT_LABEL = IS_MAC ? '⌘⇧M' : 'Ctrl+Shift+M';
+
+/** 归类下拉「＋ 新建归类」的特殊值 */
+const NEW_CATEGORY_VALUE = '__new__';
 
 export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps) {
   const { t } = useTranslation();
@@ -73,6 +178,57 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
   // 报告页双模式：'view' 用 marked 渲染 Markdown 预览，'edit' 用 textarea 编辑
   const [viewMode, setViewMode] = useState<'view' | 'edit'>('view');
   const [draft, setDraft] = useState('');
+  // 报告库（十三测改动4）：两级结构 主题文件夹 -> 多份报告；'audio' 为音频文件视图
+  const [reportView, setReportView] = useState<'list' | 'folder' | 'detail' | 'audio'>('list');
+  const [reportFolders, setReportFolders] = useState<ReportFolderItem[]>([]);
+  const [reportFoldersLoaded, setReportFoldersLoaded] = useState(false);
+  const [currentFolderName, setCurrentFolderName] = useState('');
+  const [currentFolderPath, setCurrentFolderPath] = useState('');
+  const [folderFiles, setFolderFiles] = useState<ReportFileItem[]>([]);
+  const [reportPage, setReportPage] = useState(1);
+  const [migrateCount, setMigrateCount] = useState(0);
+  const [currentReportPath, setCurrentReportPath] = useState('');
+  // 新建/重命名/删除 弹窗状态（全部自绘，禁原生 confirm/alert）
+  const [newReportOpen, setNewReportOpen] = useState(false);
+  const [newReportTopic, setNewReportTopic] = useState('');
+  const [newReportScene, setNewReportScene] = useState<MeetingSceneType>('meeting');
+  const [newReportCategory, setNewReportCategory] = useState<string>(NEW_CATEGORY_VALUE);
+  const [renameTarget, setRenameTarget] = useState<ReportFolderItem | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<ReportFolderItem | null>(null);
+  // 音频文件视图状态（报告库「音频」入口）
+  const [audioFiles, setAudioFiles] = useState<AudioFileItem[]>([]);
+  const [audioLoaded, setAudioLoaded] = useState(false);
+  const [audioDeleteTarget, setAudioDeleteTarget] = useState<AudioFileItem | null>(null);
+  // 三处统一多选 + 分页（十五测改动）：选中态以绝对路径 Set 存储，天然跨分页保持
+  const [selectedFolderPaths, setSelectedFolderPaths] = useState<Set<string>>(new Set());
+  const [selectedReportPaths, setSelectedReportPaths] = useState<Set<string>>(new Set());
+  const [selectedAudioPaths, setSelectedAudioPaths] = useState<Set<string>>(new Set());
+  const [folderPage, setFolderPage] = useState(1);
+  const [audioPage, setAudioPage] = useState(1);
+  // 批量删除确认对象（三处共用 ConfirmModal）
+  const [batchDelete, setBatchDelete] = useState<BatchDeletePayload | null>(null);
+  // 音频重命名（单卡操作）
+  const [audioRenameTarget, setAudioRenameTarget] = useState<AudioFileItem | null>(null);
+  const [audioRenameValue, setAudioRenameValue] = useState('');
+  // 音频保存命名弹窗：停止同传且存在录音时先命名（留空自动命名），确认后继续报告保存询问
+  const [audioNameOpen, setAudioNameOpen] = useState(false);
+  const [audioNameValue, setAudioNameValue] = useState('');
+  const [pendingAudioPath, setPendingAudioPath] = useState('');
+  const [pendingAudioDefault, setPendingAudioDefault] = useState('');
+  // 场景预设（十三测改动2）：会议/课程/讲座/其他，默认会议
+  const [meetingScene, setMeetingScene] = useState<MeetingSceneType>('meeting');
+  // 快速同传（十四测改动2）：默认一键开始，不绑定场景配置；true 时面板标题「同传翻译」
+  const [quickMode, setQuickMode] = useState(true);
+  // 结束询问弹窗（十四测改动3）：停止后自绘询问是否保存（禁原生 confirm/alert）
+  const [endAskOpen, setEndAskOpen] = useState(false);
+  const [endAskDuration, setEndAskDuration] = useState('');
+  // 保存弹窗：选场景（默认沿用本次场景；快速同传默认「其他」）+ 填主题（必填）
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  const [saveScene, setSaveScene] = useState<MeetingSceneType>('other');
+  const [saveTopic, setSaveTopic] = useState('');
+  // 保存弹窗归类：选中已有归类名（folder.name）或 NEW_CATEGORY_VALUE（新建）
+  const [saveCategory, setSaveCategory] = useState<string>(NEW_CATEGORY_VALUE);
   const timerRef = useRef<number | null>(null);
   // 双栏滚动跟随：默认跟随最新内容；用户上滑后暂停跟随，显示「回到最新」按钮
   const originScrollRef = useRef<HTMLDivElement | null>(null);
@@ -98,6 +254,10 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
         if (m?.asrModelId) setMeetingAsrModelId(m.asrModelId);
         if (m?.meetingTopic) setMeetingTopic(m.meetingTopic);
         if (m?.meetingParticipants) setMeetingParticipants(m.meetingParticipants);
+        if (m?.scene && (m.scene === 'meeting' || m.scene === 'course' || m.scene === 'lecture' || m.scene === 'other')) {
+          setMeetingScene(m.scene);
+        }
+        void refreshReportLibrary();
       } catch (err) {
         log.warn(`读取 meeting 配置失败: ${err}`);
       } finally {
@@ -172,13 +332,14 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
     setShowJump((j) => ({ ...j, [which]: false }));
   }
 
-  /** 持久化 meeting 配置段（含报告存储位置、会议元信息） */
+  /** 持久化 meeting 配置段（含报告存储位置、会议元信息、场景预设） */
   async function persistConfig(next: {
     targetLanguage: string;
     saveAudio: boolean;
     reportDir?: string;
     meetingTopic?: string;
     meetingParticipants?: string;
+    scene?: MeetingSceneType;
   }) {
     try {
       const cfg = await loadConfig();
@@ -190,6 +351,7 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
         asrModelId: cfg.meeting?.asrModelId,
         meetingTopic: next.meetingTopic ?? cfg.meeting?.meetingTopic ?? '',
         meetingParticipants: next.meetingParticipants ?? cfg.meeting?.meetingParticipants ?? '',
+        scene: next.scene ?? cfg.meeting?.scene ?? 'meeting',
       };
       await saveConfig(cfg);
     } catch (err) {
@@ -208,13 +370,16 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
         reportFormat: cfg.meeting?.reportFormat ?? 'markdown',
         reportDir: cfg.meeting?.reportDir,
         asrModelId: modelId,
+        meetingTopic: cfg.meeting?.meetingTopic ?? '',
+        meetingParticipants: cfg.meeting?.meetingParticipants ?? '',
+        scene: cfg.meeting?.scene ?? 'meeting',
       };
       await saveConfig(cfg);
       if (state.active) {
         await meetingService.trySelectStreamingAsrModel();
-        showToast({ type: 'success', title: '会议 ASR 模型已更新' });
+        showToast({ type: 'success', title: '同传 ASR 模型已更新' });
       } else {
-        showToast({ type: 'success', title: '会议 ASR 模型已保存', description: '下次开会生效' });
+        showToast({ type: 'success', title: '同传 ASR 模型已保存', description: '下次开跑生效' });
       }
     } catch (err) {
       log.warn(`保存会议 ASR 模型失败: ${err}`);
@@ -225,35 +390,111 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
   async function handleStart() {
     const ok = await meetingService.start(targetLanguage, saveAudio);
     if (ok) {
-      showToast({ type: 'success', title: '会议已开始', description: '实时转写中' });
+      showToast({ type: 'success', title: '同传已开始', description: '实时转写中' });
       await persistConfig({ targetLanguage, saveAudio });
     } else {
-      showToast({ type: 'error', title: '会议启动失败', description: '请检查 ASR/录音状态' });
+      showToast({ type: 'error', title: '同传启动失败', description: '请检查 ASR/录音状态' });
     }
   }
 
   async function handleStop() {
     const transcript = await meetingService.stop();
-    if (transcript) {
-      showToast({ type: 'success', title: '会议已结束', description: `共 ${transcript.segments.length} 段转写` });
+    if (!transcript) {
+      showToast({ type: 'error', title: '同传结束失败', description: '请重试' });
+      return;
     }
+    // 结束后不自绘保存，先询问是否保存（十四测改动3）：保存走保存弹窗，不保存直接丢弃
+    const dur = Number.isFinite(transcript.durationMs)
+      ? transcript.durationMs
+      : state.startedAt
+        ? Date.now() - state.startedAt
+        : 0;
+    setEndAskDuration(fmtClock(dur));
+    // 音频保存命名（十五测改动）：本次录音若已落盘，先弹命名弹窗（留空自动命名），确认后继续报告保存询问
+    if (transcript.audioPath) {
+      setPendingAudioPath(transcript.audioPath);
+      setPendingAudioDefault(buildAudioDefaultName());
+      setAudioNameValue('');
+      setAudioNameOpen(true);
+    } else {
+      setEndAskOpen(true);
+    }
+  }
+
+  /** 音频保存命名弹窗确认：用户已填则重命名，留空自动使用默认名；确认后继续报告保存询问 */
+  async function handleAudioNameConfirm() {
+    const name = audioNameValue.trim() || pendingAudioDefault;
+    setAudioNameOpen(false);
+    if (name) {
+      try {
+        await renameFile(pendingAudioPath, name);
+      } catch (err) {
+        log.warn(`音频重命名失败: ${err}`);
+        showToast({ type: 'error', title: '音频命名失败', description: String(err) });
+      }
+    }
+    setEndAskOpen(true);
+  }
+
+  /** 音频默认名：会议_<主题>_<MMDD_HHmm>；无主题时会议_<MMDD_HHmm> */
+  function buildAudioDefaultName(): string {
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const stamp = `${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
+    const topic = meetingTopic.trim();
+    return topic ? `会议_${topic}_${stamp}` : `会议_${stamp}`;
+  }
+
+  /** 结束询问弹窗：保存 → 打开保存弹窗（默认场景沿用本次；快速同传默认「其他」） */
+  function handleEndAskSave() {
+    setEndAskOpen(false);
+    setSaveScene(quickMode ? 'other' : meetingScene);
+    // 归类预选：已有归类与当前会话主题同名则直接选中，否则默认「＋ 新建归类」并预填主题
+    const matched = reportFolders.find((f) => f.name === (meetingTopic || '').trim());
+    setSaveCategory(matched ? matched.name : NEW_CATEGORY_VALUE);
+    setSaveTopic(meetingTopic || '');
+    setSaveDialogOpen(true);
+  }
+
+  /** 结束询问弹窗：不保存 → 本次转写/译文丢弃不落盘 */
+  function handleEndAskDiscard() {
+    setEndAskOpen(false);
+    showToast({ type: 'info', title: '已放弃保存', description: '本次同传记录未落盘' });
+  }
+
+  /** 保存弹窗确认：选场景+归类；新建归类需填名称，选已有归类直接归档到该文件夹 */
+  async function handleSaveDialogConfirm() {
+    const folderName = saveCategory === NEW_CATEGORY_VALUE ? saveTopic.trim() : saveCategory;
+    if (!folderName) {
+      showToast({ type: 'error', title: '请填写归类名称', description: '新建归类需填写名称，用于报告库归档文件夹命名' });
+      return;
+    }
+    setSaveDialogOpen(false);
+    // 报告模板主题：沿用会话主题（meetingTopic），为空时回退归类名
+    const reportTopic = meetingTopic.trim() || folderName;
+    await doGenerateReport(reportTopic, '', saveScene, folderName);
   }
 
   /**
    * 实际执行报告生成（元信息已就绪后调用）。
-   * 把已填写的会议主题/参会人员带入 meetingService.generateReport，落进报告模板。
+   * 把已填写的主题/参与人带入 meetingService.generateReport，落进报告模板。
+   * scene 缺省时按当前场景模式：快速同传用通用模板，具体场景用场景化模板。
+   * folderName 为归档文件夹名（缺省等于 topic，保持历史行为）。
    */
-  async function doGenerateReport(topic?: string, participants?: string) {
+  async function doGenerateReport(topic?: string, participants?: string, scene?: MeetingSceneMode, folderName?: string) {
     setReportBusy(true);
     try {
+      const sceneMode: MeetingSceneMode = scene ?? (quickMode ? QUICK_MODE_VALUE : meetingScene);
+      const saveSceneType: MeetingSceneType = sceneMode === QUICK_MODE_VALUE ? 'other' : sceneMode;
       const report = await meetingService.generateReport(
         topic ?? meetingTopic,
         participants ?? meetingParticipants,
+        sceneMode,
       );
       if (report) {
         setActiveTab('report');
-        showToast({ type: 'success', title: '会议总结报告已生成' });
-        await autoSaveReport(report);
+        showToast({ type: 'success', title: '同传总结报告已生成' });
+        await autoSaveReport(report, topic ?? meetingTopic, saveSceneType, folderName ?? (topic ?? meetingTopic));
       } else {
         showToast({ type: 'error', title: '报告生成失败', description: '可能无内容或 LLM 不可用' });
       }
@@ -287,36 +528,260 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
     if (metaModalRequired) {
       await doGenerateReport(topic, participants);
     } else {
-      showToast({ type: 'success', title: '会议信息已保存', description: '生成报告时将自动带入模板' });
+      showToast({ type: 'success', title: '会话信息已保存', description: '生成报告时将自动带入模板' });
     }
   }
 
   /**
-   * 报告生成后自动保存到配置的存储位置（默认 user_data_dir/meeting）。
-   * 保存失败不阻断报告展示，提示用户走手动导出兜底。
+   * 报告生成后自动保存到报告库两级结构：user_data_dir/meeting/<归类>/报告_<场景>_时间.md。
+   * 同归类多次同传自动归入同一文件夹；保存失败不阻断报告展示，提示用户走手动导出兜底。
+   * scene 用于文件命名标识（十三测报告库完全兼容），缺省用当前场景，快速同传默认「其他」。
+   * folderName 为归档文件夹名（缺省等于 topic，保持历史行为）。
    */
-  async function autoSaveReport(report: string) {
+  async function autoSaveReport(report: string, topic?: string, scene?: MeetingSceneType, folderName?: string) {
     const dir = reportDir;
     if (!dir) {
       showToast({ type: 'error', title: '自动保存失败', description: '未配置存储位置，请点击"更改位置"配置后重试' });
       return;
     }
     try {
-      const { writeTextFile, mkdir } = await import('@tauri-apps/plugin-fs');
-      const filename = `meeting_report_${new Date().toISOString().slice(0, 10)}_${Date.now()}.md`;
-      const filePath = `${dir.replace(/\/+$/, '')}/${filename}`;
-      try {
-        await mkdir(dir, { recursive: true });
-      } catch {
-        // 目录创建失败忽略，由 writeTextFile 暴露真实写盘错误
-      }
-      await writeTextFile(filePath, report);
+      const folderNameResolved = (folderName ?? topic ?? '').trim() || UNCATEGORIZED;
+      const folder = await ensureTopicFolder(dir, folderNameResolved);
+      const filename = buildReportFilename(scene ?? meetingScene, new Date());
+      const filePath = `${folder}/${filename}`;
+      await invoke('save_report_file', { path: filePath, content: report });
       setAutoSavePath(filePath);
+      setCurrentReportPath(filePath);
       showToast({ type: 'success', title: '报告已自动保存', description: filePath });
+      await refreshReportLibrary();
     } catch (err) {
       log.error(`报告自动保存失败: ${err}`);
       showToast({ type: 'error', title: '自动保存失败', description: '请检查存储位置后重试，或点击"更改位置"' });
     }
+  }
+
+  /** 报告库：确保根目录存在、迁移旧报告（meeting 根目录平铺文件归入「未分类」）、刷新主题文件夹列表 */
+  async function refreshReportLibrary() {
+    try {
+      const dir = reportDir ?? (await ensureReportDir());
+      if (!reportDir) setReportDir(dir);
+      const migrated = await migrateLegacyReports(dir);
+      const folders = await listReportFolders(dir);
+      setReportFolders(folders);
+      setReportFoldersLoaded(true);
+      if (migrated > 0) {
+        setMigrateCount((c) => c + migrated);
+        showToast({ type: 'info', title: '旧报告已迁移', description: `已将 ${migrated} 份旧报告归入「${UNCATEGORIZED}」文件夹` });
+      }
+    } catch (err) {
+      log.warn(`刷新报告库失败: ${err}`);
+    }
+  }
+
+  /** 刷新主题文件夹内的报告文件列表 */
+  async function refreshFolderFiles(folderPath: string) {
+    try {
+      const files = await listReportsInFolder(folderPath);
+      setFolderFiles(files);
+      setFolderPage(1);
+    } catch (err) {
+      log.warn(`刷新报告文件夹失败: ${err}`);
+    }
+  }
+
+  /** 进入主题文件夹：展示该主题下多份报告 */
+  function handleOpenFolder(item: ReportFolderItem) {
+    setCurrentFolderName(item.name);
+    setCurrentFolderPath(item.path);
+    setReportView('folder');
+    void refreshFolderFiles(item.path);
+  }
+
+  /** 打开文件夹内报告：读文件进入 view/edit 双模式 */
+  async function handleOpenReportFile(file: ReportFileItem) {
+    try {
+      const content = await readReportFile(file.path);
+      setState((prev) => ({ ...prev, report: content }));
+      setAutoSavePath(file.path);
+      setCurrentReportPath(file.path);
+      setViewMode('view');
+      setReportView('detail');
+      showToast({ type: 'success', title: '已打开报告', description: file.name });
+    } catch (err) {
+      log.warn(`读取报告失败: ${err}`);
+      showToast({ type: 'error', title: '读取报告失败', description: String(err) });
+    }
+  }
+
+  /** 新建报告：自绘弹窗确认后创建归档文件夹（已有归类或新建归类）+ 空白报告 */
+  async function handleNewReportConfirm() {
+    const folderName = newReportCategory === NEW_CATEGORY_VALUE ? newReportTopic.trim() : newReportCategory;
+    if (!folderName) {
+      showToast({ type: 'error', title: '请填写归类名称', description: '新建归类需填写名称' });
+      return;
+    }
+    try {
+      const dir = reportDir ?? (await ensureReportDir());
+      if (!reportDir) setReportDir(dir);
+      const seedTopic = newReportTopic.trim() || folderName;
+      const filePath = await createReportFolder(dir, seedTopic, newReportScene, folderName, seedTopic);
+      setNewReportOpen(false);
+      setNewReportTopic('');
+      setNewReportScene('meeting');
+      setNewReportCategory(NEW_CATEGORY_VALUE);
+      showToast({ type: 'success', title: '空白报告已创建', description: filePath });
+      await refreshReportLibrary();
+    } catch (err) {
+      log.warn(`创建报告失败: ${err}`);
+      showToast({ type: 'error', title: '创建失败', description: String(err) });
+    }
+  }
+
+  /** 重命名主题文件夹：自绘弹窗确认后重命名，并刷新列表 */
+  async function handleRenameConfirm() {
+    if (!renameTarget) return;
+    const newName = renameValue.trim();
+    if (!newName) {
+      showToast({ type: 'error', title: '请输入新主题名称' });
+      return;
+    }
+    try {
+      await renameReportFolder(renameTarget.path, newName);
+      setRenameTarget(null);
+      setRenameValue('');
+      showToast({ type: 'success', title: '主题文件夹已重命名', description: newName });
+      await refreshReportLibrary();
+    } catch (err) {
+      log.warn(`重命名失败: ${err}`);
+      showToast({ type: 'error', title: '重命名失败', description: String(err) });
+    }
+  }
+
+  /** 删除主题文件夹：经 Rust trash command 移入系统回收站 */
+  async function handleDeleteConfirm() {
+    if (!deleteTarget) return;
+    try {
+      const removed = await removeToTrash([deleteTarget.path]);
+      setDeleteTarget(null);
+      showToast({ type: 'success', title: '已移至回收站', description: `删除 ${removed} 项` });
+      await refreshReportLibrary();
+    } catch (err) {
+      log.warn(`删除失败: ${err}`);
+      showToast({ type: 'error', title: '删除失败', description: String(err) });
+    }
+  }
+
+  // ---------- 三处统一多选 + 批量删除（十五测改动） ----------
+  /** 列表页勾选/取消勾选主题文件夹（绝对路径为 key） */
+  function toggleFolderSelected(path: string) {
+    setSelectedFolderPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }
+
+  /** 文件夹详情页勾选/取消勾选报告文件 */
+  function toggleReportSelected(path: string) {
+    setSelectedReportPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }
+
+  /** 音频视图勾选/取消勾选音频文件 */
+  function toggleAudioSelected(path: string) {
+    setSelectedAudioPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }
+
+  /** 全选/取消全选：作用于当前页 */
+  function toggleSelectAll<T extends { path: string }>(items: T[], selected: Set<string>, setSelected: (s: Set<string>) => void) {
+    if (items.length === 0) return;
+    const allOnPage = items.every((i) => selected.has(i.path));
+    const next = new Set(selected);
+    for (const item of items) {
+      if (allOnPage) next.delete(item.path);
+      else next.add(item.path);
+    }
+    setSelected(next);
+  }
+
+  /** 删除成功后从选中集合剔除对应路径，并刷新列表 */
+  function pruneSelected(paths: string[], setSelected: Dispatch<SetStateAction<Set<string>>>) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const p of paths) next.delete(p);
+      return next;
+    });
+  }
+
+  /** 批量删除确认弹窗（主题文件夹 / 报告文件 / 音频文件共用） */
+  function openBatchDelete(payload: BatchDeletePayload) {
+    setBatchDelete(payload);
+  }
+
+  /** 批量删除执行：一次 remove_to_trash(paths) 移入系统回收站，再刷新对应列表 */
+  async function handleBatchDeleteConfirm() {
+    if (!batchDelete) return;
+    const paths = batchDelete.paths;
+    try {
+      const removed = await removeToTrash(paths);
+      setBatchDelete(null);
+      showToast({ type: 'success', title: '已移至回收站', description: `删除 ${removed} 项` });
+      // 按批次类型刷新列表（以弹窗文案键判定类型，不依赖选中态）
+      if (batchDelete.titleKey.includes('Folder')) {
+        pruneSelected(paths, setSelectedFolderPaths);
+        await refreshReportLibrary();
+      } else if (batchDelete.titleKey.includes('Report')) {
+        pruneSelected(paths, setSelectedReportPaths);
+        if (currentFolderPath) await refreshFolderFiles(currentFolderPath);
+      } else {
+        pruneSelected(paths, setSelectedAudioPaths);
+        await refreshAudioFiles();
+      }
+    } catch (err) {
+      log.warn(`批量删除失败: ${err}`);
+      showToast({ type: 'error', title: '删除失败', description: String(err) });
+    }
+  }
+
+  /** 音频单卡重命名：自绘弹窗确认后调用 rename_path，保留扩展名 */
+  async function handleAudioRenameConfirm() {
+    if (!audioRenameTarget) return;
+    const newName = audioRenameValue.trim();
+    if (!newName) {
+      showToast({ type: 'error', title: '请输入新名称' });
+      return;
+    }
+    try {
+      await renameFile(audioRenameTarget.path, newName);
+      setAudioRenameTarget(null);
+      setAudioRenameValue('');
+      showToast({ type: 'success', title: '音频已重命名', description: newName });
+      await refreshAudioFiles();
+    } catch (err) {
+      log.warn(`音频重命名失败: ${err}`);
+      showToast({ type: 'error', title: '重命名失败', description: String(err) });
+    }
+  }
+
+  /** 场景模式切换：快速同传（quick）不持久化场景；选中具体场景时持久化，标题/模板/归档跟随变化 */
+  function handleSceneModeChange(mode: MeetingSceneMode) {
+    if (mode === QUICK_MODE_VALUE) {
+      setQuickMode(true);
+      return;
+    }
+    setQuickMode(false);
+    setMeetingScene(mode);
+    void persistConfig({ targetLanguage, saveAudio, scene: mode });
   }
 
   /**
@@ -346,21 +811,109 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
     }
   }
 
-  /**
-   * 保存编辑中的报告：覆盖写回当前 autoSavePath（无路径时提示先生成报告）。
-   * 保存成功后同步 state.report 并切回显示模式。
-   */
-  async function handleSaveReport() {
-    if (!autoSavePath) {
-      showToast({ type: 'error', title: '无法保存', description: '尚无报告文件，请先生成报告（点击"生成会议总结报告"）' });
+  /** 在访达中打开报告存储根目录（打开位置入口） */
+  async function handleOpenReportDir() {
+    const dir = reportDir ?? (await ensureReportDir());
+    if (!reportDir) setReportDir(dir);
+    try {
+      await openPath(dir);
+    } catch (err) {
+      log.warn(`打开存储位置失败: ${err}`);
+      showToast({ type: 'error', title: '打开失败', description: String(err) });
+    }
+  }
+
+  /** 在访达中定位当前报告文件（详情页「在访达中显示」） */
+  async function handleRevealInFinder() {
+    const target = autoSavePath || currentReportPath;
+    if (!target) {
+      showToast({ type: 'info', title: '暂无报告文件', description: '先打开或生成一份报告' });
       return;
     }
     try {
-      const { writeTextFile } = await import('@tauri-apps/plugin-fs');
-      await writeTextFile(autoSavePath, draft);
+      await openPath(target, true);
+    } catch (err) {
+      log.warn(`访达定位失败: ${err}`);
+      showToast({ type: 'error', title: '打开失败', description: String(err) });
+    }
+  }
+
+  /** 刷新音频文件列表（报告库「音频」视图） */
+  async function refreshAudioFiles() {
+    try {
+      const dir = reportDir ?? (await ensureReportDir());
+      if (!reportDir) setReportDir(dir);
+      const files = await listAudioFiles(dir);
+      setAudioFiles(files);
+      setAudioPage(1);
+      setAudioLoaded(true);
+    } catch (err) {
+      log.warn(`读取音频列表失败: ${err}`);
+      showToast({ type: 'error', title: '读取音频失败', description: String(err) });
+    }
+  }
+
+  /** 打开音频文件：系统默认播放器播放（目录/文件均可） */
+  async function handleOpenAudio(file: AudioFileItem) {
+    try {
+      await openPath(file.path, false);
+    } catch (err) {
+      log.warn(`打开音频失败: ${err}`);
+      showToast({ type: 'error', title: '打开失败', description: String(err) });
+    }
+  }
+
+  /** 在访达中定位音频文件 */
+  async function handleRevealAudio(file: AudioFileItem) {
+    try {
+      await openPath(file.path, true);
+    } catch (err) {
+      log.warn(`访达定位音频失败: ${err}`);
+      showToast({ type: 'error', title: '打开失败', description: String(err) });
+    }
+  }
+
+  /** 删除音频文件：确认后移入系统回收站并刷新列表 */
+  async function handleAudioDeleteConfirm() {
+    if (!audioDeleteTarget) return;
+    try {
+      const removed = await removeToTrash([audioDeleteTarget.path]);
+      setAudioDeleteTarget(null);
+      showToast({ type: 'success', title: '已移至回收站', description: `删除 ${removed} 项` });
+      await refreshAudioFiles();
+    } catch (err) {
+      log.warn(`删除音频失败: ${err}`);
+      showToast({ type: 'error', title: '删除失败', description: String(err) });
+    }
+  }
+
+  /** 文件大小展示串 */
+  function fmtSize(bytes: number): string {
+    if (!bytes || bytes <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB'];
+    let v = bytes;
+    let i = 0;
+    while (v >= 1024 && i < units.length - 1) {
+      v /= 1024;
+      i += 1;
+    }
+    return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+  }
+
+  /**
+   * 保存编辑中的报告：覆盖写回当前报告文件（currentReportPath）。
+   * 无当前文件时提示先打开/生成报告。保存成功后同步 state.report 并切回显示模式。
+   */
+  async function handleSaveReport() {
+    if (!currentReportPath) {
+      showToast({ type: 'error', title: '无法保存', description: '尚无报告文件，请先生成报告或从报告库打开一份报告' });
+      return;
+    }
+    try {
+      await invoke('save_report_file', { path: currentReportPath, content: draft });
       setState((prev) => ({ ...prev, report: draft }));
       setViewMode('view');
-      showToast({ type: 'success', title: '报告已保存', description: autoSavePath });
+      showToast({ type: 'success', title: '报告已保存', description: currentReportPath });
     } catch (err) {
       log.error(`报告保存失败: ${err}`);
       showToast({ type: 'error', title: '保存失败', description: '请检查存储位置后重试，或点击"更改位置"' });
@@ -405,6 +958,21 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeTab, viewMode]);
 
+  // 报告库分页：列表页每页 PAGE_SIZE=8，文件夹详情与音频视图每页 10（十三测改动4 + 十五测改动）
+  const FOLDER_PAGE_SIZE = 10;
+  const AUDIO_PAGE_SIZE = 10;
+  const totalPages = Math.max(1, Math.ceil(reportFolders.length / PAGE_SIZE));
+  const pagedFolders = reportFolders.slice((reportPage - 1) * PAGE_SIZE, reportPage * PAGE_SIZE);
+  const folderTotalPages = Math.max(1, Math.ceil(folderFiles.length / FOLDER_PAGE_SIZE));
+  const pagedFolderFiles = folderFiles.slice((folderPage - 1) * FOLDER_PAGE_SIZE, folderPage * FOLDER_PAGE_SIZE);
+  const audioTotalPages = Math.max(1, Math.ceil(audioFiles.length / AUDIO_PAGE_SIZE));
+  const pagedAudioFiles = audioFiles.slice((audioPage - 1) * AUDIO_PAGE_SIZE, audioPage * AUDIO_PAGE_SIZE);
+
+  // 报告库刷新/切换视图时重置到第一页
+  useEffect(() => {
+    setReportPage(1);
+  }, [reportView, reportFolders]);
+
   // 报告 Markdown → HTML（dompurify 净化防 XSS）
   const reportHtml = useMemo(() => {
     if (!state.report) return '';
@@ -417,10 +985,10 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
   return (
     <div className="h-full flex flex-col min-h-0 overflow-hidden">
       {/* 顶部工具栏 */}
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3 border-b border-gray-200">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3 border-b border-gray-200/70 bg-white/60 backdrop-blur-xl">
         <div className="flex items-center gap-2">
           <span className={`w-2.5 h-2.5 rounded-full ${state.active ? 'bg-red-500 animate-pulse' : 'bg-gray-300'}`} />
-          <h2 className="text-base font-semibold text-brand-deep">{t('nav.meeting')}</h2>
+          <h2 className="text-base font-semibold text-brand-deep">{t(getSceneTitleKey(quickMode ? QUICK_MODE_VALUE : meetingScene))}</h2>
           <span className="text-xs text-brand/60 font-mono tabular-nums">{recordingLabel}</span>
           {state.active && state.activeAsrModelId && (
             <span className="hidden lg:inline-flex px-2 py-0.5 text-[10px] font-medium text-brand/80 bg-brand-mint/15 border border-brand-mint/40 rounded-full">
@@ -438,62 +1006,93 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
         </div>
 
         <div className="flex items-center gap-2 ml-4">
-          <label className="text-xs text-brand/70">目标语言</label>
-          <select
-            value={targetLanguage}
-            disabled={state.active}
-            onChange={(e) => {
-              const v = e.target.value;
-              setTargetLanguage(v);
-              persistConfig({ targetLanguage: v, saveAudio });
-            }}
-            className="px-2 py-1 text-xs bg-white border border-gray-300 rounded-lg disabled:opacity-50"
-          >
-            {LANGUAGE_OPTIONS.map((o) => (
-              <option key={o.code} value={o.code}>{o.label}</option>
-            ))}
-          </select>
+          <label className="text-xs text-brand/70">{t('meeting.scenes.label')}</label>
+          <div className="relative">
+            <select
+              value={quickMode ? QUICK_MODE_VALUE : meetingScene}
+              disabled={state.active}
+              onChange={(e) => handleSceneModeChange(e.target.value as MeetingSceneMode)}
+              className="appearance-none px-8 py-1.5 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
+            >
+              <option value={QUICK_MODE_VALUE}>{t('meeting.scenes.quick')}</option>
+              {MEETING_SCENES.map((s) => (
+                <option key={s.value} value={s.value}>{t(`meeting.scenes.${s.value}`)}</option>
+              ))}
+            </select>
+            <svg className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-brand/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
+          </div>
 
-          <label className="flex items-center gap-1.5 text-xs text-brand/70 ml-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={saveAudio}
+          <label className="text-xs text-brand/70">目标语言</label>
+          <div className="relative">
+            <select
+              value={targetLanguage}
               disabled={state.active}
               onChange={(e) => {
-                const v = e.target.checked;
-                setSaveAudio(v);
-                persistConfig({ targetLanguage, saveAudio: v });
+                const v = e.target.value;
+                setTargetLanguage(v);
+                persistConfig({ targetLanguage: v, saveAudio });
               }}
-              className="accent-brand-mint"
+              className="appearance-none px-8 py-1.5 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
+            >
+              {LANGUAGE_OPTIONS.map((o) => (
+                <option key={o.code} value={o.code}>{o.label}</option>
+              ))}
+            </select>
+            <svg className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-brand/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={saveAudio}
+            disabled={state.active}
+            onClick={() => {
+              const v = !saveAudio;
+              setSaveAudio(v);
+              persistConfig({ targetLanguage, saveAudio: v });
+            }}
+            className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${saveAudio ? 'bg-brand-mint' : 'bg-gray-200'}`}
+          >
+            <span
+              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${saveAudio ? 'translate-x-[16px]' : 'translate-x-[1px]'}`}
             />
-            保存会议音频（默认关闭）
-          </label>
+          </button>
+          <span className="text-xs text-brand/70 ml-1.5">保存同传音频（默认关闭）</span>
 
           <label className="text-xs text-brand/70 ml-3">ASR 模型</label>
-          <select
-            value={meetingAsrModelId}
-            onChange={(e) => handleAsrModelChange(e.target.value)}
-            className="px-2 py-1 text-xs bg-white border border-gray-300 rounded-lg max-w-[240px]"
-          >
-            {asrModels
-              .filter((m) => m.downloaded || m.preset.id === meetingAsrModelId)
-              .map((m) => (
-                <option key={m.preset.id} value={m.preset.id}>
-                  {m.preset.name}
-                  {m.preset.supportsStreaming ? '（流式）' : '（非流式）'}
-                  {m.downloaded ? ' · 已下载' : ' · 未下载（当前选中）'}
-                </option>
-              ))}
-          </select>
+          <div className="relative">
+            <select
+              value={meetingAsrModelId}
+              onChange={(e) => handleAsrModelChange(e.target.value)}
+              className="appearance-none px-8 py-1.5 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg max-w-[240px] focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent transition-all duration-200"
+            >
+              {asrModels
+                .filter((m) => m.downloaded || m.preset.id === meetingAsrModelId)
+                .map((m) => (
+                  <option key={m.preset.id} value={m.preset.id}>
+                    {m.preset.name}
+                    {m.preset.supportsStreaming ? '（流式）' : '（非流式）'}
+                    {m.downloaded ? ' · 已下载' : ' · 未下载（当前选中）'}
+                  </option>
+                ))}
+            </select>
+            <svg className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-brand/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
+          </div>
         </div>
 
         <div className="flex-1" />
 
         <button
           onClick={onClose}
-          className="px-3 py-1.5 text-xs text-brand/70 border border-gray-300 rounded-lg hover:bg-gray-100"
+          className="px-3 py-1.5 text-xs text-brand/70 bg-white/60 border border-gray-200 rounded-lg hover:bg-white/90 hover:text-brand/90 transition-colors"
         >
-          {state.active ? '返回主页（会议进行中，悬浮窗保持显示）' : '返回主页'}
+          {state.active ? '返回主页（同传进行中，悬浮窗保持显示）' : '返回主页'}
         </button>
       </header>
 
@@ -559,7 +1158,7 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
             >
               {segments.length === 0 && (
                 <p className="text-xs text-brand/50 text-center mt-10">
-                  {state.active ? '正在聆听，说话后将出现分段转写…' : '会议尚未开始'}
+                  {state.active ? '正在聆听，说话后将出现分段转写…' : '尚未开始'}
                 </p>
               )}
               {segments.map((seg) => (
@@ -651,14 +1250,14 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
                 disabled={!configLoaded}
                 className="h-[36px] px-6 text-sm font-medium text-white bg-brand-mint rounded-xl hover:opacity-90 disabled:opacity-50"
               >
-                开始会议
+                开始同传
               </button>
             ) : (
               <button
                 onClick={handleStop}
                 className="h-[36px] px-6 text-sm font-medium text-white bg-red-500 rounded-xl hover:opacity-90"
               >
-                结束会议
+                结束同传
               </button>
             )}
 
@@ -667,7 +1266,7 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
               disabled={state.active || segments.length === 0 || reportBusy}
               className="h-[36px] px-5 text-sm font-medium text-brand border border-brand-mint rounded-xl hover:bg-brand-mint/10 disabled:opacity-40"
             >
-              {reportBusy ? '生成中…' : '生成会议总结报告'}
+              {reportBusy ? '生成中…' : '生成总结报告'}
             </button>
 
             <button
@@ -676,26 +1275,31 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
                 setMetaModalOpen(true);
               }}
               className="h-[36px] px-4 text-sm font-medium text-brand border border-gray-200 rounded-xl hover:bg-gray-100"
-              title="提前编辑会议主题/参会人员，生成报告时自动带入模板"
+              title="提前编辑会话主题/参与人，生成报告时自动带入模板"
             >
-              会议信息
+              会话信息
             </button>
 
             <div className="flex-1" />
 
             <span className="hidden xl:inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-medium text-brand/60 bg-brand-mint/10 border border-brand-mint/20 rounded-md select-none">
-              快捷键 {MEETING_SHORTCUT_LABEL} 开始/停止会议
+              快捷键 {MEETING_SHORTCUT_LABEL} 开始/停止同传
             </span>
           </footer>
         </>
       ) : (
-        /* 报告 tab */
-        <main className="flex-1 min-h-0 px-5 py-4 overflow-y-auto flex flex-col">
-          {/* 自动保存位置条：展示当前存储位置，可随时更改 */}
-          <div className="mb-3 flex shrink-0 items-center justify-between gap-3 rounded-xl border border-gray-200 bg-gray-50/80 px-3 py-2">
+        /* 报告库（两级结构：主题文件夹 -> 多份报告） */
+        <main className="flex-1 min-h-0 px-5 py-4 overflow-y-auto flex flex-col bg-brand-milk/50">
+          {/* 自动保存位置条：白底毛玻璃 + 品牌浅绿边框 */}
+          <div className="mb-3 flex shrink-0 items-center justify-between gap-3 rounded-xl border border-brand-line/60 bg-white/60 backdrop-blur-xl px-3 py-2 shadow-card">
             <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-medium text-brand/60">自动保存位置</p>
-              <p className="truncate text-xs text-gray-700" title={reportDir ?? ''}>
+              <div className="flex items-center gap-1.5">
+                <svg className="w-3.5 h-3.5 text-brand/50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+                </svg>
+                <p className="text-[10px] font-medium text-brand/60">自动保存位置</p>
+              </div>
+              <p className="mt-0.5 truncate text-xs text-gray-700" title={reportDir ?? ''}>
                 {reportDir ?? '未配置（默认 user_data_dir/meeting）'}
               </p>
               {autoSavePath && (
@@ -704,47 +1308,478 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
                 </p>
               )}
             </div>
-            <button
-              onClick={handleChangeReportDir}
-              className="shrink-0 rounded-lg border border-brand-mint px-3 py-1.5 text-xs font-medium text-brand hover:bg-brand-mint/10"
-            >
-              更改位置
-            </button>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                onClick={() => void handleOpenReportDir()}
+                className="rounded-lg border border-brand-line/60 bg-white/70 px-3 py-1.5 text-xs font-medium text-brand hover:bg-brand-mint/10"
+              >
+                {t('meeting.reportLibrary.openLocation')}
+              </button>
+              <button
+                onClick={handleChangeReportDir}
+                className="rounded-lg border border-brand-line/60 bg-brand-mint-soft px-3 py-1.5 text-xs font-medium text-brand-deep hover:bg-brand-mint/20"
+              >
+                更改位置
+              </button>
+            </div>
           </div>
-          {state.report ? (
-            <div className="flex-1 flex flex-col">
+
+          {reportView === 'list' && (
+            <div className="flex-1 min-h-0 flex flex-col">
+              {/* 顶部操作行：标题（含全选） + 音频文件 + 新建报告 */}
+              <div className="mb-3 flex shrink-0 items-center justify-between gap-3">
+                <span className="flex items-center gap-1.5 text-sm font-semibold text-brand-deep">
+                  <CheckCircle
+                    checked={pagedFolders.length > 0 && pagedFolders.every((f) => selectedFolderPaths.has(f.path))}
+                    onToggle={() => toggleSelectAll(pagedFolders, selectedFolderPaths, setSelectedFolderPaths)}
+                    className="mr-0.5"
+                  />
+                  <svg className="w-4 h-4 text-brand/50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 8h6M9 12h6M9 16h4" />
+                  </svg>
+                  {t('meeting.reportLibrary.title')}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setReportView('audio');
+                      void refreshAudioFiles();
+                    }}
+                    className="px-3 py-1.5 text-xs font-medium text-brand border border-brand-line/60 bg-white/60 backdrop-blur-xl rounded-lg hover:bg-brand-mint/10 transition-colors"
+                  >
+                    {t('meeting.reportLibrary.audioTitle')}
+                  </button>
+                  <button
+                    onClick={() => {
+                      setNewReportTopic('');
+                      setNewReportScene('meeting');
+                      setNewReportCategory(NEW_CATEGORY_VALUE);
+                      setNewReportOpen(true);
+                    }}
+                    className="px-3 py-1.5 text-xs font-medium text-brand-deep border border-brand-line/60 bg-brand-mint-soft rounded-lg hover:bg-brand-mint/20 transition-colors"
+                  >
+                    {t('meeting.reportLibrary.newReport')}
+                  </button>
+                </div>
+              </div>
+              {migrateCount > 0 && (
+                <p className="mb-2 text-[10px] text-brand/60">
+                  {t('meeting.reportLibrary.migrated', { count: migrateCount })}
+                </p>
+              )}
+              {/* 批量操作条：已选主题文件夹（可跨页保持） */}
+              {selectedFolderPaths.size > 0 && (
+                <div className="mb-2 flex shrink-0 items-center gap-2 rounded-lg border border-brand-mint/40 bg-brand-mint-soft/30 px-3 py-2">
+                  <span className="text-xs font-medium text-brand/80">
+                    {t('meeting.reportLibrary.selectedCount', { count: selectedFolderPaths.size })}
+                  </span>
+                  <div className="flex-1" />
+                  <button
+                    onClick={() => setSelectedFolderPaths(new Set())}
+                    className="px-2 py-1 text-[10px] font-medium text-brand border border-brand-line/60 bg-white/70 rounded-md hover:bg-brand-mint/10"
+                  >
+                    {t('meeting.reportLibrary.clearSelection')}
+                  </button>
+                  <button
+                    onClick={() => {
+                      const selectedFolders = reportFolders.filter((f) => selectedFolderPaths.has(f.path));
+                      const reportsCount = selectedFolders.reduce((sum, f) => sum + f.reportCount, 0);
+                      openBatchDelete({
+                        paths: [...selectedFolderPaths],
+                        titleKey: 'meeting.reportLibrary.batchDeleteFolderTitle',
+                        messageKey: 'meeting.reportLibrary.batchDeleteFolderDesc',
+                        params: { count: selectedFolderPaths.size, reports: reportsCount },
+                      });
+                    }}
+                    className="px-2 py-1 text-[10px] font-medium text-red-400 border border-brand-line/60 bg-white/70 rounded-md hover:bg-red-50"
+                  >
+                    {t('meeting.reportLibrary.batchDelete')}
+                  </button>
+                </div>
+              )}
+              {/* 主题文件夹卡片网格 */}
+              <div className="flex-1 min-h-0 overflow-y-auto">
+                {reportFoldersLoaded && reportFolders.length === 0 ? (
+                  <div className="h-full flex flex-col items-center justify-center text-center">
+                    <svg className="w-12 h-12 text-brand-mint/30 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+                    </svg>
+                    <p className="text-sm text-brand/60">{t('meeting.reportLibrary.empty')}</p>
+                    <p className="text-xs text-brand/40 mt-2">{t('meeting.reportLibrary.emptyDesc')}</p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {pagedFolders.map((item) => (
+                      <div
+                        key={item.path}
+                        className={`flex flex-col border rounded-xl backdrop-blur-xl shadow-card hover:shadow-card-hover transition-all ${
+                          selectedFolderPaths.has(item.path)
+                            ? 'border-brand-mint/70 bg-brand-mint-soft/30'
+                            : 'border-brand-line/60 bg-white/60 hover:border-brand-mint/40'
+                        }`}
+                      >
+                        <button
+                          onClick={() => handleOpenFolder(item)}
+                          className="flex-1 text-left px-4 py-3"
+                        >
+                          <div className="flex items-center gap-2">
+                            <CheckCircle
+                              checked={selectedFolderPaths.has(item.path)}
+                              onToggle={() => toggleFolderSelected(item.path)}
+                            />
+                            <span className="shrink-0 w-8 h-8 rounded-lg bg-brand-mint-soft/70 flex items-center justify-center">
+                              <svg className="w-4 h-4 text-brand/60" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+                              </svg>
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium text-brand-deep truncate">{item.name}</p>
+                              <p className="mt-0.5 text-[10px] text-brand/50">
+                                {t('meeting.reportLibrary.lastUpdated')} {item.lastModified}
+                                {' · '}
+                                {item.reportCount} {t('meeting.reportLibrary.reports')}
+                              </p>
+                            </div>
+                          </div>
+                        </button>
+                        <div className="flex items-center justify-between border-t border-brand-line/40 bg-brand-milk/60 px-4 py-2 rounded-b-xl">
+                          <span className="text-[10px] text-brand/40 truncate">
+                            {item.reportCount > 0 ? t('meeting.reportLibrary.openFolder') : t('meeting.reportLibrary.noReports')}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              onClick={() => {
+                                setRenameTarget(item);
+                                setRenameValue(item.name);
+                              }}
+                              className="px-2 py-1 text-[10px] font-medium text-brand border border-brand-line/60 bg-white/70 rounded-md hover:bg-brand-mint/10"
+                            >
+                              {t('meeting.reportLibrary.renameTitle')}
+                            </button>
+                            <button
+                              onClick={() => setDeleteTarget(item)}
+                              className="px-2 py-1 text-[10px] font-medium text-red-400 border border-brand-line/60 bg-white/70 rounded-md hover:bg-red-50"
+                            >
+                              {t('meeting.reportLibrary.deleteTitle')}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {/* 分页：每页 8 条 */}
+              <PaginationBar
+                page={reportPage}
+                totalPages={totalPages}
+                onPrev={() => setReportPage((p) => Math.max(1, p - 1))}
+                onNext={() => setReportPage((p) => Math.min(totalPages, p + 1))}
+                prevLabel={t('meeting.reportLibrary.pagePrev')}
+                nextLabel={t('meeting.reportLibrary.pageNext')}
+              />
+            </div>
+          )}
+
+          {reportView === 'folder' && (
+            <div className="flex-1 min-h-0 flex flex-col">
+              <div className="mb-3 flex shrink-0 items-center gap-2 min-w-0">
+                <CheckCircle
+                  checked={pagedFolderFiles.length > 0 && pagedFolderFiles.every((f) => selectedReportPaths.has(f.path))}
+                  onToggle={() => toggleSelectAll(pagedFolderFiles, selectedReportPaths, setSelectedReportPaths)}
+                />
+                <button
+                  onClick={() => {
+                    setReportView('list');
+                    setCurrentFolderName('');
+                    setFolderFiles([]);
+                  }}
+                  className="px-3 py-1.5 text-xs font-medium text-brand border border-brand-line/60 bg-white/60 backdrop-blur-xl rounded-lg hover:bg-brand-mint/10"
+                >
+                  {t('meeting.reportLibrary.backToFolder')}
+                </button>
+                <svg className="w-4 h-4 text-brand/50 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+                </svg>
+                <span className="text-sm font-semibold text-brand-deep truncate">{currentFolderName}</span>
+                <span className="text-[10px] text-brand/50 shrink-0">{folderFiles.length} {t('meeting.reportLibrary.reports')}</span>
+                {selectedReportPaths.size > 0 && (
+                  <div className="ml-auto flex shrink-0 items-center gap-2 rounded-lg border border-brand-mint/40 bg-brand-mint-soft/30 px-2 py-1">
+                    <span className="text-[10px] font-medium text-brand/80">
+                      {t('meeting.reportLibrary.selectedCount', { count: selectedReportPaths.size })}
+                    </span>
+                    <button
+                      onClick={() => setSelectedReportPaths(new Set())}
+                      className="px-2 py-0.5 text-[10px] font-medium text-brand border border-brand-line/60 bg-white/70 rounded-md hover:bg-brand-mint/10"
+                    >
+                      {t('meeting.reportLibrary.clearSelection')}
+                    </button>
+                    <button
+                      onClick={() =>
+                        openBatchDelete({
+                          paths: [...selectedReportPaths],
+                          titleKey: 'meeting.reportLibrary.batchDeleteReportTitle',
+                          messageKey: 'meeting.reportLibrary.batchDeleteReportDesc',
+                          params: { count: selectedReportPaths.size },
+                        })
+                      }
+                      className="px-2 py-0.5 text-[10px] font-medium text-red-400 border border-brand-line/60 bg-white/70 rounded-md hover:bg-red-50"
+                    >
+                      {t('meeting.reportLibrary.batchDelete')}
+                    </button>
+                  </div>
+                )}
+              </div>
+              {folderFiles.length === 0 ? (
+                <div className="flex-1 flex flex-col items-center justify-center text-center">
+                  <svg className="w-12 h-12 text-brand-mint/30 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M9 12h6m-6 4h4m-9 4V4a1 1 0 011-1h5.6a1 1 0 01.7.3L12.5 5H19a1 1 0 011 1v13a1 1 0 01-1 1H6a1 1 0 01-1-1z" />
+                  </svg>
+                  <p className="text-sm text-brand/60">{t('meeting.reportLibrary.noReports')}</p>
+                </div>
+              ) : (
+                <>
+                  <div className="flex-1 min-h-0 overflow-y-auto">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {pagedFolderFiles.map((f) => (
+                        <div
+                          key={f.path}
+                          className={`flex items-center gap-2 border rounded-xl backdrop-blur-xl px-4 py-3 text-left shadow-card hover:shadow-card-hover transition-all ${
+                            selectedReportPaths.has(f.path)
+                              ? 'border-brand-mint/70 bg-brand-mint-soft/30'
+                              : 'border-brand-line/60 bg-white/60 hover:border-brand-mint/40'
+                          }`}
+                        >
+                          <CheckCircle
+                            checked={selectedReportPaths.has(f.path)}
+                            onToggle={() => toggleReportSelected(f.path)}
+                          />
+                          <button
+                            onClick={() => void handleOpenReportFile(f)}
+                            className="flex-1 flex flex-col items-start gap-1 min-w-0"
+                          >
+                            <span className="flex items-center gap-1.5 text-sm font-medium text-brand-deep truncate">
+                              <svg className="w-3.5 h-3.5 text-brand/50 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h4m-9 4V4a1 1 0 011-1h5.6a1 1 0 01.7.3L12.5 5H19a1 1 0 011 1v13a1 1 0 01-1 1H6a1 1 0 01-1-1z" />
+                              </svg>
+                              <span className="truncate">{f.name}</span>
+                            </span>
+                            <span className="text-[10px] text-brand/50">{t('meeting.reportLibrary.lastUpdated')} {f.lastModified}</span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <PaginationBar
+                    page={folderPage}
+                    totalPages={folderTotalPages}
+                    onPrev={() => setFolderPage((p) => Math.max(1, p - 1))}
+                    onNext={() => setFolderPage((p) => Math.min(folderTotalPages, p + 1))}
+                    prevLabel={t('meeting.reportLibrary.pagePrev')}
+                    nextLabel={t('meeting.reportLibrary.pageNext')}
+                  />
+                </>
+              )}
+            </div>
+          )}
+
+          {reportView === 'audio' && (
+            <div className="flex-1 min-h-0 flex flex-col">
+              <div className="mb-3 flex shrink-0 items-center gap-2 min-w-0">
+                <CheckCircle
+                  checked={pagedAudioFiles.length > 0 && pagedAudioFiles.every((f) => selectedAudioPaths.has(f.path))}
+                  onToggle={() => toggleSelectAll(pagedAudioFiles, selectedAudioPaths, setSelectedAudioPaths)}
+                />
+                <button
+                  onClick={() => setReportView('list')}
+                  className="px-2 py-1 text-[10px] font-medium text-brand border border-gray-200 rounded-md hover:bg-gray-100"
+                >
+                  {t('meeting.reportLibrary.back')}
+                </button>
+                <span className="flex items-center gap-1.5 text-sm font-semibold text-brand-deep">
+                  <svg className="w-4 h-4 text-brand/50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 18V5l12-2v13" />
+                    <circle cx={6} cy={18} r={3} />
+                    <circle cx={18} cy={16} r={3} />
+                  </svg>
+                  {t('meeting.reportLibrary.audioTitle')}
+                </span>
+                <span className="text-[10px] text-brand/50 shrink-0">
+                  {audioLoaded ? `${audioFiles.length} 个` : ''}
+                </span>
+                <div className="flex-1" />
+                {selectedAudioPaths.size > 0 && (
+                  <div className="flex shrink-0 items-center gap-2 rounded-lg border border-brand-mint/40 bg-brand-mint-soft/30 px-2 py-1">
+                    <span className="text-[10px] font-medium text-brand/80">
+                      {t('meeting.reportLibrary.selectedCount', { count: selectedAudioPaths.size })}
+                    </span>
+                    <button
+                      onClick={() => setSelectedAudioPaths(new Set())}
+                      className="px-2 py-0.5 text-[10px] font-medium text-brand border border-brand-line/60 bg-white/70 rounded-md hover:bg-brand-mint/10"
+                    >
+                      {t('meeting.reportLibrary.clearSelection')}
+                    </button>
+                    <button
+                      onClick={() =>
+                        openBatchDelete({
+                          paths: [...selectedAudioPaths],
+                          titleKey: 'meeting.reportLibrary.batchDeleteAudioTitle',
+                          messageKey: 'meeting.reportLibrary.batchDeleteAudioDesc',
+                          params: { count: selectedAudioPaths.size },
+                        })
+                      }
+                      className="px-2 py-0.5 text-[10px] font-medium text-red-400 border border-brand-line/60 bg-white/70 rounded-md hover:bg-red-50"
+                    >
+                      {t('meeting.reportLibrary.batchDelete')}
+                    </button>
+                  </div>
+                )}
+                <button
+                  onClick={() => void refreshAudioFiles()}
+                  className="px-3 py-1.5 text-xs font-medium text-brand border border-brand-line/60 bg-white/60 backdrop-blur-xl rounded-lg hover:bg-brand-mint/10"
+                >
+                  刷新
+                </button>
+              </div>
+              {audioLoaded && audioFiles.length === 0 ? (
+                <div className="flex-1 flex flex-col items-center justify-center text-center">
+                  <svg className="w-12 h-12 text-brand-mint/30 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M9 18V5l12-2v13" />
+                    <circle cx={6} cy={18} r={3} />
+                    <circle cx={18} cy={16} r={3} />
+                  </svg>
+                  <p className="text-sm text-brand/60">{t('meeting.reportLibrary.audioEmpty')}</p>
+                  <p className="text-xs text-brand/40 mt-2">{t('meeting.reportLibrary.audioEmptyDesc')}</p>
+                </div>
+              ) : (
+                <>
+                  <div className="flex-1 min-h-0 overflow-y-auto">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {pagedAudioFiles.map((f) => (
+                        <div
+                          key={f.path}
+                          className={`flex flex-col border rounded-xl backdrop-blur-xl shadow-card hover:shadow-card-hover transition-all ${
+                            selectedAudioPaths.has(f.path)
+                              ? 'border-brand-mint/70 bg-brand-mint-soft/30'
+                              : 'border-brand-line/60 bg-white/60 hover:border-brand-mint/40'
+                          }`}
+                        >
+                          <div className="flex-1 px-4 py-3">
+                            <p className="flex items-center gap-1.5 text-sm font-medium text-brand-deep truncate" title={f.path}>
+                              <CheckCircle
+                                checked={selectedAudioPaths.has(f.path)}
+                                onToggle={() => toggleAudioSelected(f.path)}
+                              />
+                              <svg className="w-3.5 h-3.5 text-brand/50 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 18V5l12-2v13" />
+                                <circle cx={6} cy={18} r={3} />
+                                <circle cx={18} cy={16} r={3} />
+                              </svg>
+                              <span className="truncate">{f.name}</span>
+                            </p>
+                            <p className="mt-1 text-[10px] text-brand/50">
+                              {fmtSize(f.size)} · {f.lastModified}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 border-t border-brand-line/40 bg-brand-milk/60 px-4 py-2 rounded-b-xl">
+                            <button
+                              onClick={() => void handleOpenAudio(f)}
+                              className="px-2 py-1 text-[10px] font-medium text-brand border border-brand-line/60 bg-white/70 rounded-md hover:bg-brand-mint/10"
+                            >
+                              {t('meeting.reportLibrary.audioPlay')}
+                            </button>
+                            <button
+                              onClick={() => void handleRevealAudio(f)}
+                              className="px-2 py-1 text-[10px] font-medium text-brand border border-brand-line/60 bg-white/70 rounded-md hover:bg-brand-mint/10"
+                            >
+                              {t('meeting.reportLibrary.audioReveal')}
+                            </button>
+                            <button
+                              onClick={() => {
+                                setAudioRenameTarget(f);
+                                setAudioRenameValue(f.name.replace(/\.[^.]+$/, ''));
+                              }}
+                              className="px-2 py-1 text-[10px] font-medium text-brand border border-brand-line/60 bg-white/70 rounded-md hover:bg-brand-mint/10"
+                            >
+                              {t('meeting.reportLibrary.audioRename')}
+                            </button>
+                            <div className="flex-1" />
+                            <button
+                              onClick={() => setAudioDeleteTarget(f)}
+                              className="px-2 py-1 text-[10px] font-medium text-red-400 border border-brand-line/60 bg-white/70 rounded-md hover:bg-red-50"
+                            >
+                              {t('meeting.reportLibrary.audioDelete')}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <PaginationBar
+                    page={audioPage}
+                    totalPages={audioTotalPages}
+                    onPrev={() => setAudioPage((p) => Math.max(1, p - 1))}
+                    onNext={() => setAudioPage((p) => Math.min(audioTotalPages, p + 1))}
+                    prevLabel={t('meeting.reportLibrary.pagePrev')}
+                    nextLabel={t('meeting.reportLibrary.pageNext')}
+                  />
+                </>
+              )}
+            </div>
+          )}
+
+          {reportView === 'detail' && state.report && (
+            <div className="flex-1 min-h-0 flex flex-col">
               <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-medium text-brand/80">会议总结报告</span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    onClick={() => setReportView('folder')}
+                    className="px-3 py-1.5 text-xs font-medium text-brand border border-brand-line/60 bg-white/60 backdrop-blur-xl rounded-lg hover:bg-brand-mint/10"
+                  >
+                    {t('meeting.reportLibrary.back')}
+                  </button>
+                  <span className="text-xs font-medium text-brand/80 truncate" title={autoSavePath ?? ''}>
+                    {autoSavePath ?? t('meeting.reportLibrary.viewEdit')}
+                  </span>
+                  <button
+                    onClick={() => void handleRevealInFinder()}
+                    className="px-3 py-1.5 text-xs font-medium text-brand border border-brand-line/60 bg-white/60 backdrop-blur-xl rounded-lg hover:bg-brand-mint/10"
+                    title={t('meeting.reportLibrary.openLocation')}
+                  >
+                    {t('meeting.reportLibrary.revealInFinder')}
+                  </button>
+                </div>
                 {viewMode === 'view' ? (
                   <button
                     onClick={() => {
                       setDraft(state.report ?? '');
                       setViewMode('edit');
                     }}
-                    className="px-4 py-2 text-xs font-medium text-brand border border-brand-mint rounded-xl hover:bg-brand-mint/10"
+                    className="px-4 py-2 text-xs font-medium text-brand-deep border border-brand-line/60 bg-brand-mint-soft rounded-xl hover:bg-brand-mint/20"
                   >
-                    编辑
+                    {t('meeting.reportLibrary.viewEdit')}
                   </button>
                 ) : (
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] text-brand/50">⌘S 保存</span>
                     <button
                       onClick={() => setViewMode('view')}
-                      className="px-3 py-2 text-xs font-medium text-brand border border-gray-200 rounded-xl hover:bg-gray-100"
+                      className="px-3 py-2 text-xs font-medium text-brand border border-brand-line/60 bg-white/60 backdrop-blur-xl rounded-xl hover:bg-brand-mint/10"
                     >
-                      取消
+                      {t('meeting.reportLibrary.cancel')}
                     </button>
                     <button
                       onClick={handleSaveReport}
-                      className="px-4 py-2 text-xs font-medium text-white bg-brand-mint rounded-xl hover:opacity-90"
+                      className="px-4 py-2 text-xs font-medium text-brand-deep border border-brand-line/60 bg-brand-mint-soft rounded-xl hover:bg-brand-mint/20"
                     >
-                      保存
+                      {t('meeting.reportLibrary.confirm')}
                     </button>
                   </div>
                 )}
               </div>
               {viewMode === 'view' ? (
-                <div className="flex-1 min-h-0 border border-gray-200 rounded-xl bg-white overflow-y-auto p-4">
+                <div className="flex-1 min-h-0 border border-brand-line/60 rounded-xl bg-white/60 backdrop-blur-xl shadow-card overflow-y-auto p-4">
                   <div
                     className="report-md text-sm text-gray-800 leading-relaxed"
                     dangerouslySetInnerHTML={{ __html: reportHtml }}
@@ -755,35 +1790,447 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   spellCheck={false}
-                  className="flex-1 min-h-0 w-full resize-none border border-gray-200 rounded-xl bg-gray-50/80 p-4 text-xs text-gray-800 whitespace-pre-wrap font-mono leading-relaxed outline-none focus:border-brand-mint"
+                  className="flex-1 min-h-0 w-full resize-none border border-brand-line/60 rounded-xl bg-white/70 backdrop-blur-xl p-4 text-xs text-gray-800 whitespace-pre-wrap font-mono leading-relaxed outline-none focus:border-brand-mint"
                 />
               )}
-            </div>
-          ) : (
-            <div className="flex-1 flex flex-col items-center justify-center text-center">
-              <p className="text-sm text-brand/60">{t('meeting.tabs.reportEmpty')}</p>
-              <p className="text-xs text-brand/40 mt-2">{t('meeting.tabs.reportEmptyDesc')}</p>
             </div>
           )}
         </main>
       )}
 
-      {/* 会议元信息弹窗：required=true 生成前补填，false 提前编辑 */}
+      {/* 会话元信息弹窗：required=true 生成前补填，false 提前编辑；字段标签随场景模式变化 */}
       <MeetingMetaModal
         isOpen={metaModalOpen}
         required={metaModalRequired}
-        title={metaModalRequired ? '生成报告前请补填会议信息' : '编辑会议信息'}
+        title={metaModalRequired ? '生成报告前请补填会话信息' : '编辑会话信息'}
         description={
           metaModalRequired
-            ? '会议主题与参会人员是报告的关键元信息，补填后将自动带入报告模板生成。'
+            ? '主题与参与人是报告的关键元信息，补填后将自动带入报告模板生成。'
             : '填写后将持久化保存，生成报告时自动带入模板。'
         }
+        field1Label={getSceneMetaZh(quickMode ? QUICK_MODE_VALUE : meetingScene).field1}
+        field2Label={getSceneMetaZh(quickMode ? QUICK_MODE_VALUE : meetingScene).field2}
         initialTopic={meetingTopic}
         initialParticipants={meetingParticipants}
         confirmText={metaModalRequired ? '保存并生成报告' : '保存'}
         onConfirm={handleMetaConfirm}
         onCancel={() => setMetaModalOpen(false)}
       />
+
+      {/* 新建报告弹窗（自绘，禁原生 confirm/alert）：选场景 + 填主题，创建空白报告进文件夹 */}
+      {newReportOpen && (
+        <div
+          className="fixed inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center z-50 animate-fade-in"
+          onClick={() => setNewReportOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="bg-brand-mint-soft/80 backdrop-blur-xl rounded-2xl shadow-xl w-full max-w-md mx-4 animate-scale-in border border-brand-line/60"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-gray-100">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-white/70 flex items-center justify-center">
+                  <svg className="w-5 h-5 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 4v16m8-8H4" />
+                  </svg>
+                </div>
+                <h3 className="text-base font-semibold text-gray-800">{t('meeting.reportLibrary.newTitle')}</h3>
+              </div>
+            </div>
+            <div className="px-6 py-5 space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-brand/80 mb-1.5">{t('meeting.scenes.label')}</label>
+                <div className="relative">
+                  <select
+                    value={newReportScene}
+                    onChange={(e) => setNewReportScene(e.target.value as MeetingSceneType)}
+                    className="w-full appearance-none px-3 py-2.5 text-sm text-gray-800 bg-white/80 border border-brand-line/60 rounded-lg outline-none focus:border-brand-mint"
+                  >
+                    {MEETING_SCENES.map((s) => (
+                      <option key={s.value} value={s.value}>{t(`meeting.scenes.${s.value}`)}</option>
+                    ))}
+                  </select>
+                  <svg className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-3 h-3 text-brand/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-brand/80 mb-1.5">{t('meeting.reportLibrary.categoryLabel')}</label>
+                <div className="relative">
+                  <select
+                    value={newReportCategory}
+                    onChange={(e) => setNewReportCategory(e.target.value)}
+                    className="w-full appearance-none px-3 py-2.5 text-sm text-gray-800 bg-white/80 border border-brand-line/60 rounded-lg outline-none focus:border-brand-mint"
+                  >
+                    {reportFolders.map((f) => (
+                      <option key={f.name} value={f.name}>{f.name}</option>
+                    ))}
+                    <option value={NEW_CATEGORY_VALUE}>{t('meeting.reportLibrary.newCategory')}</option>
+                  </select>
+                  <svg className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-3 h-3 text-brand/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
+              </div>
+              {newReportCategory === NEW_CATEGORY_VALUE && (
+                <div>
+                  <label className="block text-xs font-medium text-brand/80 mb-1.5">{t('meeting.reportLibrary.newCategoryName')}</label>
+                  <input
+                    type="text"
+                    value={newReportTopic}
+                    onChange={(e) => setNewReportTopic(e.target.value)}
+                    placeholder={t('meeting.reportLibrary.newCategoryPlaceholder')}
+                    spellCheck={false}
+                    autoFocus
+                    className="w-full px-3 py-2.5 text-sm text-gray-800 bg-white/80 border border-brand-line/60 rounded-lg outline-none focus:border-brand-mint placeholder:text-gray-300"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void handleNewReportConfirm();
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+            <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
+              <button
+                onClick={() => setNewReportOpen(false)}
+                className="px-5 py-2.5 text-sm font-medium text-brand bg-white/70 hover:bg-gray-200 rounded-lg transition-all duration-200 active:scale-95"
+              >
+                {t('meeting.reportLibrary.cancel')}
+              </button>
+              <button
+                onClick={() => void handleNewReportConfirm()}
+                disabled={newReportCategory === NEW_CATEGORY_VALUE && !newReportTopic.trim()}
+                className="px-5 py-2.5 text-sm font-medium text-brand-deep bg-brand-mint-soft hover:bg-brand-mint/70 rounded-lg transition-all duration-200 active:scale-95 disabled:opacity-50"
+              >
+                {t('meeting.reportLibrary.confirm')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 重命名主题文件夹弹窗（自绘，禁原生 confirm/alert） */}
+      {renameTarget && (
+        <div
+          className="fixed inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center z-50 animate-fade-in"
+          onClick={() => setRenameTarget(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="bg-brand-mint-soft/80 backdrop-blur-xl rounded-2xl shadow-xl w-full max-w-md mx-4 animate-scale-in border border-brand-line/60"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-gray-100">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-white/70 flex items-center justify-center">
+                  <svg className="w-5 h-5 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                  </svg>
+                </div>
+                <h3 className="text-base font-semibold text-gray-800">{t('meeting.reportLibrary.renameTitle')}</h3>
+              </div>
+            </div>
+            <div className="px-6 py-5">
+              <input
+                type="text"
+                value={renameValue}
+                onChange={(e) => setRenameValue(e.target.value)}
+                placeholder={t('meeting.reportLibrary.renamePlaceholder')}
+                spellCheck={false}
+                autoFocus
+                className="w-full px-3 py-2.5 text-sm text-gray-800 bg-white/80 border border-brand-line/60 rounded-lg outline-none focus:border-brand-mint placeholder:text-gray-300"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleRenameConfirm();
+                }}
+              />
+            </div>
+            <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
+              <button
+                onClick={() => setRenameTarget(null)}
+                className="px-5 py-2.5 text-sm font-medium text-brand bg-white/70 hover:bg-gray-200 rounded-lg transition-all duration-200 active:scale-95"
+              >
+                {t('meeting.reportLibrary.cancel')}
+              </button>
+              <button
+                onClick={() => void handleRenameConfirm()}
+                disabled={!renameValue.trim()}
+                className="px-5 py-2.5 text-sm font-medium text-brand-deep bg-brand-mint-soft hover:bg-brand-mint/70 rounded-lg transition-all duration-200 active:scale-95 disabled:opacity-50"
+              >
+                {t('meeting.reportLibrary.confirm')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 结束询问弹窗（十四测改动3，自绘 ConfirmModal，禁原生 confirm/alert）：是否保存本次同传报告 */}
+      <ConfirmModal
+        isOpen={endAskOpen}
+        title={t('meeting.endDialog.title')}
+        message={t('meeting.endDialog.message', { duration: endAskDuration })}
+        confirmText={t('meeting.endDialog.save')}
+        cancelText={t('meeting.endDialog.discard')}
+        onConfirm={handleEndAskSave}
+        onCancel={handleEndAskDiscard}
+      />
+
+      {/* 保存同传报告弹窗（自绘，禁原生 confirm/alert）：选场景 + 填主题（必填）+ 展示存储位置 */}
+      {saveDialogOpen && (
+        <div
+          className="fixed inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center z-50 animate-fade-in"
+          onClick={() => setSaveDialogOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="bg-brand-mint-soft/80 backdrop-blur-xl rounded-2xl shadow-xl w-full max-w-md mx-4 animate-scale-in border border-brand-line/60"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-gray-100">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-white/70 flex items-center justify-center">
+                  <svg className="w-5 h-5 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 4v16m8-8H4" />
+                  </svg>
+                </div>
+                <h3 className="text-base font-semibold text-gray-800">{t('meeting.saveDialog.title')}</h3>
+              </div>
+            </div>
+            <div className="px-6 py-5 space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-brand/80 mb-1.5">{t('meeting.scenes.label')}</label>
+                <div className="relative">
+                  <select
+                    value={saveScene}
+                    onChange={(e) => setSaveScene(e.target.value as MeetingSceneType)}
+                    className="w-full appearance-none px-3 py-2.5 text-sm text-gray-800 bg-white/80 border border-brand-line/60 rounded-lg outline-none focus:border-brand-mint"
+                  >
+                    {MEETING_SCENES.map((s) => (
+                      <option key={s.value} value={s.value}>{t(`meeting.scenes.${s.value}`)}</option>
+                    ))}
+                  </select>
+                  <svg className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-3 h-3 text-brand/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-brand/80 mb-1.5">{t('meeting.saveDialog.categoryLabel')}</label>
+                <div className="relative">
+                  <select
+                    value={saveCategory}
+                    onChange={(e) => setSaveCategory(e.target.value)}
+                    className="w-full appearance-none px-3 py-2.5 text-sm text-gray-800 bg-white/80 border border-brand-line/60 rounded-lg outline-none focus:border-brand-mint"
+                  >
+                    {reportFolders.map((f) => (
+                      <option key={f.name} value={f.name}>{f.name}</option>
+                    ))}
+                    <option value={NEW_CATEGORY_VALUE}>{t('meeting.saveDialog.newCategory')}</option>
+                  </select>
+                  <svg className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-3 h-3 text-brand/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
+              </div>
+              {saveCategory === NEW_CATEGORY_VALUE && (
+                <div>
+                  <label className="block text-xs font-medium text-brand/80 mb-1.5">{t('meeting.saveDialog.topicLabel')}</label>
+                  <input
+                    type="text"
+                    value={saveTopic}
+                    onChange={(e) => setSaveTopic(e.target.value)}
+                    placeholder={t('meeting.saveDialog.topicPlaceholder')}
+                    spellCheck={false}
+                    autoFocus
+                    className="w-full px-3 py-2.5 text-sm text-gray-800 bg-white/80 border border-brand-line/60 rounded-lg outline-none focus:border-brand-mint placeholder:text-gray-300"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void handleSaveDialogConfirm();
+                    }}
+                  />
+                </div>
+              )}
+              <div className="rounded-xl border border-brand-line/40 bg-white/60 px-3 py-2.5">
+                <p className="text-[10px] font-medium text-brand/60 mb-1">{t('meeting.saveDialog.dirLabel')}</p>
+                <p className="truncate text-xs text-gray-700">{reportDir ?? 'user_data_dir/meeting'}</p>
+              </div>
+            </div>
+            <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
+              <button
+                onClick={() => setSaveDialogOpen(false)}
+                className="px-5 py-2.5 text-sm font-medium text-brand bg-white/70 hover:bg-gray-200 rounded-lg transition-all duration-200 active:scale-95"
+              >
+                {t('meeting.reportLibrary.cancel')}
+              </button>
+              <button
+                onClick={() => void handleSaveDialogConfirm()}
+                disabled={saveCategory === NEW_CATEGORY_VALUE && !saveTopic.trim()}
+                className="px-5 py-2.5 text-sm font-medium text-brand-deep bg-brand-mint-soft hover:bg-brand-mint/70 rounded-lg transition-all duration-200 active:scale-95 disabled:opacity-50"
+              >
+                {t('meeting.reportLibrary.confirm')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 删除音频文件确认（自绘 ConfirmModal，移入系统回收站） */}
+      <ConfirmModal
+        isOpen={!!audioDeleteTarget}
+        title={t('meeting.reportLibrary.audioDeleteTitle')}
+        message={t('meeting.reportLibrary.audioDeleteDesc', { name: audioDeleteTarget?.name ?? '' })}
+        confirmText={t('meeting.reportLibrary.confirm')}
+        cancelText={t('meeting.reportLibrary.cancel')}
+        onConfirm={() => void handleAudioDeleteConfirm()}
+        onCancel={() => setAudioDeleteTarget(null)}
+      />
+
+      {/* 删除主题文件夹确认（自绘 ConfirmModal，移入系统回收站，非物理删除） */}
+      <ConfirmModal
+        isOpen={!!deleteTarget}
+        title={t('meeting.reportLibrary.deleteTitle')}
+        message={t('meeting.reportLibrary.deleteDesc', { name: deleteTarget?.name ?? '' })}
+        confirmText={t('meeting.reportLibrary.confirm')}
+        cancelText={t('meeting.reportLibrary.cancel')}
+        onConfirm={() => void handleDeleteConfirm()}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
+      {/* 批量删除确认（移入系统回收站） */}
+      <ConfirmModal
+        isOpen={!!batchDelete}
+        title={batchDelete ? t(batchDelete.titleKey) : ''}
+        message={batchDelete ? t(batchDelete.messageKey, batchDelete.params ?? {}) : ''}
+        confirmText={t('meeting.reportLibrary.confirm')}
+        cancelText={t('meeting.reportLibrary.cancel')}
+        onConfirm={() => void handleBatchDeleteConfirm()}
+        onCancel={() => setBatchDelete(null)}
+      />
+
+      {/* 音频保存命名弹窗（本次录音落盘后，留空自动命名） */}
+      {audioNameOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/30 backdrop-blur-sm p-4"
+          onClick={() => setAudioNameOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="bg-brand-mint-soft/80 backdrop-blur-xl rounded-2xl shadow-xl w-full max-w-md mx-4 animate-scale-in border border-brand-line/60"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-gray-100">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-white/70 flex items-center justify-center">
+                  <svg className="w-5 h-5 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 18V5l12-2v13" />
+                    <circle cx={6} cy={18} r={3} />
+                    <circle cx={18} cy={16} r={3} />
+                  </svg>
+                </div>
+                <h3 className="text-base font-semibold text-gray-800">{t('meeting.reportLibrary.audioNameTitle')}</h3>
+              </div>
+            </div>
+            <div className="px-6 py-5 space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-brand/80 mb-1.5">{t('meeting.reportLibrary.audioNameLabel')}</label>
+                <input
+                  type="text"
+                  value={audioNameValue}
+                  onChange={(e) => setAudioNameValue(e.target.value)}
+                  placeholder={pendingAudioDefault}
+                  spellCheck={false}
+                  autoFocus
+                  className="w-full px-3 py-2.5 text-sm text-gray-800 bg-white/80 border border-brand-line/60 rounded-lg outline-none focus:border-brand-mint placeholder:text-gray-300"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void handleAudioNameConfirm();
+                  }}
+                />
+                <p className="mt-1.5 text-[10px] text-brand/50">{t('meeting.reportLibrary.audioNameHint')}</p>
+              </div>
+            </div>
+            <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
+              <button
+                onClick={() => {
+                  setAudioNameOpen(false);
+                  setEndAskOpen(true);
+                }}
+                className="px-5 py-2.5 text-sm font-medium text-brand bg-white/70 hover:bg-gray-200 rounded-lg transition-all duration-200 active:scale-95"
+              >
+                {t('meeting.reportLibrary.skip')}
+              </button>
+              <button
+                onClick={() => void handleAudioNameConfirm()}
+                className="px-5 py-2.5 text-sm font-medium text-brand-deep bg-brand-mint-soft hover:bg-brand-mint/70 rounded-lg transition-all duration-200 active:scale-95"
+              >
+                {t('meeting.reportLibrary.confirm')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 音频重命名弹窗（单卡操作） */}
+      {audioRenameTarget && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/30 backdrop-blur-sm p-4"
+          onClick={() => setAudioRenameTarget(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="bg-brand-mint-soft/80 backdrop-blur-xl rounded-2xl shadow-xl w-full max-w-md mx-4 animate-scale-in border border-brand-line/60"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-gray-100">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-white/70 flex items-center justify-center">
+                  <svg className="w-5 h-5 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13 3H4a1 1 0 00-1 1v14a1 1 0 001 1h9a1 1 0 001-1V4a1 1 0 00-1-1zm2 4h5m-5 4h5m-5 4h5" />
+                  </svg>
+                </div>
+                <h3 className="text-base font-semibold text-gray-800">{t('meeting.reportLibrary.audioRenameTitle')}</h3>
+              </div>
+            </div>
+            <div className="px-6 py-5 space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-brand/80 mb-1.5">{t('meeting.reportLibrary.audioRenameLabel')}</label>
+                <input
+                  type="text"
+                  value={audioRenameValue}
+                  onChange={(e) => setAudioRenameValue(e.target.value)}
+                  placeholder={audioRenameTarget?.name ?? ''}
+                  spellCheck={false}
+                  autoFocus
+                  className="w-full px-3 py-2.5 text-sm text-gray-800 bg-white/80 border border-brand-line/60 rounded-lg outline-none focus:border-brand-mint placeholder:text-gray-300"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void handleAudioRenameConfirm();
+                  }}
+                />
+                <p className="mt-1.5 text-[10px] text-brand/50">{t('meeting.reportLibrary.audioRenameHint')}</p>
+              </div>
+            </div>
+            <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
+              <button
+                onClick={() => setAudioRenameTarget(null)}
+                className="px-5 py-2.5 text-sm font-medium text-brand bg-white/70 hover:bg-gray-200 rounded-lg transition-all duration-200 active:scale-95"
+              >
+                {t('meeting.reportLibrary.cancel')}
+              </button>
+              <button
+                onClick={() => void handleAudioRenameConfirm()}
+                disabled={!audioRenameValue.trim()}
+                className="px-5 py-2.5 text-sm font-medium text-brand-deep bg-brand-mint-soft hover:bg-brand-mint/70 rounded-lg transition-all duration-200 active:scale-95 disabled:opacity-50"
+              >
+                {t('meeting.reportLibrary.confirm')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

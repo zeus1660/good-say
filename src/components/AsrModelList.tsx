@@ -209,8 +209,8 @@ export interface AsrModelListProps {
   onSelect?: (modelId: string) => void;
   /** Callback when modal is closed after selection - optional */
   onClose?: () => void;
-  /** Layout mode: single column or grid */
-  layout?: 'single' | 'grid';
+  /** Layout mode: single column, grid, or accordion */
+  layout?: 'single' | 'grid' | 'accordion';
 }
 
 /**
@@ -381,7 +381,12 @@ export default function AsrModelList({
   // Container class based on layout
   const containerClass = layout === 'grid'
     ? 'grid grid-cols-1 md:grid-cols-2 gap-3'
-    : 'space-y-2';
+    : layout === 'accordion'
+      ? 'space-y-1.5'
+      : 'space-y-2';
+
+  // Accordion (bar-style) layout flag
+  const isAccordion = layout === 'accordion';
 
   return (
     <div className={containerClass}>
@@ -421,8 +426,267 @@ export default function AsrModelList({
         // Determine if the card can select model (only when selection is enabled)
         const canSelect = !!onSelect;
 
-        // Determine if the card can expand (has multiple quant variants)
-        const canExpand = hasMultipleQuantVariants || isDefaultQuantDownloaded;
+        // Determine if the card can expand (accordion bar layout: every row shows an arrow,
+        // clicking expands detail area with size / description / quant variants / download)
+        const canExpand = true;
+
+        // ============ Accordion (bar-style) layout ============
+        if (isAccordion) {
+          return (
+            <div
+              key={model.preset.id}
+              className={`relative rounded-xl border transition-all duration-200 overflow-hidden ${
+                isSelected
+                  ? 'border-brand-mint bg-brand-mint/15'
+                  : 'border-brand-line/60 bg-white/60 backdrop-blur-xl hover:border-brand-mint/40'
+              }`}
+            >
+              {/* Progress background */}
+              {isDownloading && (
+                <div className="absolute inset-0 overflow-hidden rounded-xl">
+                  <div
+                    className="absolute inset-y-0 left-0 bg-gradient-to-r from-brand-mint/20 to-brand-mint/10 transition-all duration-300 ease-out"
+                    style={{ width: `${downloadProgress?.percentage ?? 0}%` }}
+                  />
+                  <div className="absolute inset-y-0 left-0 right-0 bg-gradient-to-r from-transparent via-white/20 to-transparent animate-shimmer" />
+                </div>
+              )}
+
+              {/* Header row: click to expand / collapse */}
+              <div
+                className="relative flex items-center justify-between gap-3 px-4 py-3 cursor-pointer z-10"
+                onClick={() => toggleExpand(model.preset.id)}
+              >
+                {/* Left: logo + name + recommendation badge */}
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {logoPath && (
+                    <img src={logoPath} alt={model.preset.name} className="w-6 h-6 object-contain flex-shrink-0" />
+                  )}
+                  <span className="font-semibold text-brand text-sm truncate">{model.preset.name}</span>
+                  {showRecommendation && (
+                    <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-emerald-500 text-gray-800 shrink-0">
+                      {t('models.recommended')}
+                    </span>
+                  )}
+                </div>
+
+                {/* Right: status indicator + expand arrow */}
+                <div className="flex items-center gap-2 shrink-0">
+                  {isDownloading ? (
+                    <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                      <span className="text-xs font-medium text-blue-600">{downloadProgress?.percentage || 0}%</span>
+                      {onDownloadCancel && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            quantVariants.forEach((v: QuantVariant) => {
+                              onDownloadCancel(`${model.preset.id}-${v.quant}`);
+                            });
+                            onDownloadCancel(model.preset.id);
+                          }}
+                          className="px-1.5 py-0.5 text-[10px] font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded transition-colors"
+                        >
+                          {t('models.cancel')}
+                        </button>
+                      )}
+                    </div>
+                  ) : isSelected ? (
+                    <div className="flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded bg-white/70">
+                      <CheckIcon className="w-3.5 h-3.5 text-emerald-600" />
+                      {selectedQuant && (
+                        <span className="text-brand/80">
+                          {QUANT_LABELS[selectedQuant] ? t(`models.quantLabels.${QUANT_LABELS[selectedQuant]}`) : selectedQuant}
+                        </span>
+                      )}
+                    </div>
+                  ) : hasMultipleQuantVariants ? (
+                    <div className="flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium rounded bg-white/70">
+                      <span className={`w-1.5 h-1.5 rounded-full ${isDefaultQuantDownloaded ? 'bg-emerald-500' : 'bg-brand-mint-soft/40'}`} />
+                      <span className="text-brand/80">{defaultQuantLabel}</span>
+                    </div>
+                  ) : isDefaultQuantDownloaded ? (
+                    <div className="flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium rounded bg-white/70">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      <span className="text-brand/80">{defaultQuantLabel || t('models.downloaded')}</span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded bg-white/70">
+                      <DownloadIcon className="w-3.5 h-3.5 text-brand/70" />
+                      <span className="text-gray-600">{t('models.notDownloaded')}</span>
+                    </div>
+                  )}
+                  {canExpand && (
+                    <span className="text-brand/50 text-xs">{isExpanded ? '▲' : '▼'}</span>
+                  )}
+                </div>
+              </div>
+
+              {/* Expanded detail area */}
+              {isExpanded && (
+                <div className="relative border-t border-brand-line/40 px-4 py-3 z-10" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center gap-2 mb-1">
+                    {getModelSize(model) && (
+                      <span className="text-xs text-gray-500">{getModelSize(model)}</span>
+                    )}
+                    <span className="text-[11px] text-gray-400">
+                      {model.preset.supportsStreaming ? t('models.scenario.streaming') : t('models.scenario.nonStreaming')}
+                    </span>
+                  </div>
+
+                  {getModelDescription(model.preset.id, model.preset.description, t) && (
+                    <p className="text-xs text-gray-400 mb-1">
+                      {getModelDescription(model.preset.id, model.preset.description, t)}
+                    </p>
+                  )}
+
+                  {(model.preset.accuracyScore !== undefined || model.preset.speedScore !== undefined) && (
+                    <div className="flex items-center gap-4 mb-2">
+                      {model.preset.accuracyScore !== undefined && (
+                        <ScoreBar label={t('models.accuracy')} score={model.preset.accuracyScore} color="blue" />
+                      )}
+                      {model.preset.speedScore !== undefined && (
+                        <ScoreBar label={t('models.speed')} score={model.preset.speedScore} color="green" />
+                      )}
+                    </div>
+                  )}
+
+                  {model.preset.sourceUrls && model.preset.sourceUrls.length > 0 && (
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <span className="text-[11px] text-gray-400">{t('models.source')}:</span>
+                      <div className="flex items-center gap-2">
+                        {model.preset.sourceUrls.map((source) => (
+                          <a
+                            key={source.url}
+                            href={source.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-0.5 text-[11px] text-teal-600 hover:text-teal-700 hover:underline"
+                          >
+                            {source.name}
+                            <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M7 17L17 7M7 7h10v10" />
+                            </svg>
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Quantization variants */}
+                  <div className="text-[11px] text-gray-500 mb-1">{t('models.quantVersions')}:</div>
+                  <div className="space-y-1">
+                    {quantVariants.map((variant: QuantVariant) => {
+                      const isDownloadedVariant = downloadedQuants.includes(variant.quant);
+                      const isSelectedVariant = selectedQuant === variant.quant;
+                      return (
+                        <div
+                          key={variant.quant}
+                          className={`relative flex items-center justify-between px-2 py-1.5 rounded text-xs transition-colors ${
+                            isDownloadedVariant
+                              ? isSelectedVariant
+                                ? 'bg-brand-mint/20 border border-brand-mint/40'
+                                : 'bg-white/70 hover:bg-white/80 cursor-pointer'
+                              : 'hover:bg-gray-100'
+                          }`}
+                          onClick={isDownloadedVariant && !isSelectedVariant && onSelect ? () => {
+                            handleQuantSelect(model, variant.quant, true);
+                          } : !isDownloadedVariant ? () => {
+                            handleQuantSelect(model, variant.quant, false);
+                          } : undefined}
+                        >
+                          <div className="relative flex items-center gap-1.5 z-10">
+                            <span className={`w-3 h-3 rounded-full border-2 flex items-center justify-center ${
+                              isSelectedVariant
+                                ? 'border-brand-mint bg-brand-mint'
+                                : isDownloadedVariant
+                                  ? 'border-white/30'
+                                  : 'border-gray-200'
+                            }`}>
+                              {isSelectedVariant && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                              )}
+                            </span>
+                            <span className="font-medium text-brand/90">
+                              {QUANT_LABELS[variant.quant]
+                                ? t(`models.quantLabels.${QUANT_LABELS[variant.quant]}`)
+                                : variant.quant}
+                            </span>
+                            {variant.isRecommended && (
+                              <span className="px-1 py-0.5 text-[10px] font-medium bg-emerald-500 text-gray-800 rounded">
+                                {t('models.recommended')}
+                              </span>
+                            )}
+                          </div>
+                          <div className="relative flex items-center gap-2 z-10">
+                            <span className="text-gray-400 text-[11px]">{formatBytes(variant.sizeBytes)}</span>
+                            {isDownloadedVariant ? (
+                              isSelectedVariant ? (
+                                <span className="text-blue-600 font-medium text-[10px]">{t('models.currentUse')}</span>
+                              ) : (
+                                <span className="text-[10px] text-gray-400">{t('models.downloaded')}</span>
+                              )
+                            ) : (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleQuantSelect(model, variant.quant, false);
+                                }}
+                                className="px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 rounded transition-colors"
+                              >
+                                {t('models.download')}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {downloadedQuants.length > 0 && (
+                    <div className="mt-1.5 text-[10px] text-gray-400">
+                      {t('models.downloadedCount')}: {downloadedQuants.length}
+                    </div>
+                  )}
+
+                  {/* Bottom action: quick select (default quant downloaded) or download default */}
+                  {isSelected ? (
+                    <div className="mt-2 text-center text-[10px] text-gray-400">{t('models.currentUse')}</div>
+                  ) : onSelect && isDefaultQuantDownloaded ? (
+                    <button
+                      onClick={() => {
+                        if (defaultQuantInfo?.quant && onQuantPrefChange) {
+                          void onQuantPrefChange(model.preset.id, defaultQuantInfo.quant);
+                        }
+                        const selectId = defaultQuantInfo?.quant
+                          ? `${model.preset.id}-${defaultQuantInfo.quant}`
+                          : model.preset.id;
+                        onSelect(selectId);
+                        onClose?.();
+                        setExpandedModelId(null);
+                      }}
+                      className="mt-2 w-full px-3 py-1.5 text-xs font-medium text-brand border border-brand-line/60 bg-white/70 rounded-lg hover:bg-brand-mint/10"
+                    >
+                      {t('models.select')}（{defaultQuantLabel || t('models.downloaded')}）
+                    </button>
+                  ) : !onSelect && isDefaultQuantDownloaded ? (
+                    <div className="mt-2 text-center text-[10px] text-gray-400">{t('models.downloaded')}</div>
+                  ) : (
+                    <button
+                      onClick={() => {
+                        if (defaultQuantInfo?.quant && onQuantPrefChange) {
+                          void onQuantPrefChange(model.preset.id, defaultQuantInfo.quant);
+                        }
+                        startDownload(model, defaultQuantInfo?.quant || '');
+                      }}
+                      className="mt-2 w-full px-3 py-1.5 text-xs font-medium text-blue-600 border border-brand-line/60 bg-white/70 rounded-lg hover:bg-blue-50"
+                    >
+                      {t('models.download')}（{defaultQuantLabel || t('models.default')}）
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        }
 
         return (
           <div

@@ -16,12 +16,116 @@
   },
   "meeting": {
     "tabs": {
-      "meeting": "Meeting",
+      "meeting": "Interpreting",
       "report": "Report",
-      "reportEmpty": "No meeting report yet",
-      "reportEmptyDesc": "Generate a summary report after the meeting ends, and it will be shown here"
+      "reportEmpty": "No report yet",
+      "reportEmptyDesc": "Generate a summary report after the session ends, and it will be shown here"
     },
-    "llmMissingHint": "The global LLM is not configured, so translations will show as \"Untranslated\". Configure a provider and API Key on the \"AI Service\" page, then start a meeting."
+    "scenes": {
+      "label": "Scene",
+      "quick": "Quick Mode",
+      "meeting": "Meeting",
+      "course": "Course",
+      "lecture": "Lecture",
+      "other": "Other"
+    },
+    "sceneTitle": {
+      "quick": "Interpreting",
+      "meeting": "Meeting Interpreter",
+      "course": "Class Recorder",
+      "lecture": "Lecture Recorder",
+      "other": "Custom Recorder"
+    },
+    "sceneMeta": {
+      "meeting": {
+        "field1": "Meeting Topic",
+        "field2": "Attendees"
+      },
+      "course": {
+        "field1": "Course Name",
+        "field2": "Instructor"
+      },
+      "lecture": {
+        "field1": "Lecture Topic",
+        "field2": "Speaker"
+      },
+      "other": {
+        "field1": "Custom Name",
+        "field2": "Notes"
+      }
+    },
+    "reportLibrary": {
+      "title": "Report Library",
+      "newReport": "New Report",
+      "newTitle": "New Report",
+      "newTopicLabel": "Topic Name",
+      "newTopicPlaceholder": "e.g. Q3 Product Planning Review",
+      "lastUpdated": "Last Generated",
+      "reports": "reports",
+      "noReports": "No reports in this topic yet",
+      "openFolder": "View Reports",
+      "renameTitle": "Rename Topic Folder",
+      "renamePlaceholder": "Enter a new topic name",
+      "deleteTitle": "Delete Report Library",
+      "deleteDesc": "The topic folder \"{{name}}\" and all its reports will be moved to the system trash. Continue?",
+      "back": "Back to Report Library",
+      "empty": "No reports yet",
+      "emptyDesc": "Click \"New Report\" to create a blank report, or end a session to auto-generate a summary report archived by topic",
+      "migrated": "Migrated {{count}} legacy report(s) to \"Uncategorized\"",
+      "uncategorized": "Uncategorized",
+      "pagePrev": "Previous",
+      "pageNext": "Next",
+      "confirm": "Confirm",
+      "cancel": "Cancel",
+      "viewEdit": "View / Edit",
+      "backToFolder": "Back to Topic",
+      "openLocation": "Open Location",
+      "revealInFinder": "Show in Finder",
+      "audioTitle": "Audio Files",
+      "audioEmpty": "No audio files",
+      "audioEmptyDesc": "Session recordings are auto-saved to Storage/Audio/<date>/; play, reveal or delete them here",
+      "audioPlay": "Play",
+      "audioReveal": "Reveal",
+      "audioDelete": "Delete",
+      "audioDeleteTitle": "Delete Audio File",
+      "audioDeleteDesc": "The file \"{{name}}\" will be moved to the system trash. Continue?",
+      "categoryLabel": "Category",
+      "newCategory": "+ New Category",
+      "newCategoryName": "Category Name",
+      "newCategoryPlaceholder": "e.g. Q3 Product Planning Review",
+      "selectedCount": "{{count}} selected",
+      "clearSelection": "Clear selection",
+      "batchDelete": "Delete selected",
+      "batchDeleteFolderTitle": "Delete Topic Folders",
+      "batchDeleteFolderDesc": "{{count}} topic folder(s) and their {{reports}} report(s) will be moved to the system trash. Continue?",
+      "batchDeleteReportTitle": "Delete Reports",
+      "batchDeleteReportDesc": "{{count}} report(s) will be moved to the system trash. Continue?",
+      "batchDeleteAudioTitle": "Delete Audio Files",
+      "batchDeleteAudioDesc": "{{count}} audio file(s) will be moved to the system trash. Continue?",
+      "audioNameTitle": "Name This Recording",
+      "audioNameLabel": "Audio name",
+      "audioNameHint": "Leave blank to auto-name: Meeting_Topic_MMDD_HHmm",
+      "audioRename": "Rename",
+      "audioRenameTitle": "Rename Audio File",
+      "audioRenameLabel": "Audio name",
+      "audioRenameHint": "Only the name changes; the .wav extension is kept",
+      "skip": "Skip"
+    },
+    "llmMissingHint": "The global LLM is not configured, so translations will show as \"Untranslated\". Configure a provider and API Key on the \"AI Service\" page, then start interpreting.",
+    "endDialog": {
+      "title": "Session ended",
+      "message": "This session ended ({{duration}}). Save the report?",
+      "save": "Save report",
+      "discard": "Don't save"
+    },
+    "saveDialog": {
+      "title": "Save session report",
+      "topicPlaceholder": "Enter a category name to name the archive folder",
+      "dirLabel": "Storage location",
+      "categoryLabel": "Category",
+      "newCategory": "+ New Category",
+      "topicLabel": "Category Name"
+    }
   },
   "settings": {
     "title": "Settings",
@@ -142,6 +246,8 @@
     "recommended": "Recommended",
     "quantVersions": "Quantization versions",
     "currentUse": "Current",
+  "select": "Use",
+  "default": "Default",
     "downloadedCount": "Downloaded",
     "source": "Source",
     "totalSize": "Total",
@@ -879,12 +985,12 @@
       "providerStep3": "Click \"Test Connection\", then choose a model",
       "providerStep4": "Click \"Save & Select\" to enable it as the global LLM",
       "doneTitle": "Configuration Complete!",
-      "doneDesc": "The global LLM is ready. You can start meeting interpreting now.",
-      "usageTitle": "Start Meeting Interpreting",
-      "usageDesc": "Select a downloaded ASR model, set the target language, click \"Start Meeting\" to begin real-time transcription and translation, and click \"End Meeting\" to finish. The page uses two columns: the left shows time-segmented transcription, the right streams the translation.",
-      "reportTitle": "Meeting Reports & Shortcuts",
-      "reportDesc": "Click \"Generate Meeting Summary Report\" to summarize the meeting; reports are saved to the meeting folder under the app data directory by default. You can change the location or export Markdown.",
-      "shortcutNote": "Shortcut: {{shortcut}} (start/stop the meeting quickly on the Meeting page)"
+      "doneDesc": "The global LLM is ready. You can start interpreting now.",
+      "usageTitle": "Start Interpreting",
+      "usageDesc": "Select a downloaded ASR model, set the target language, click \"Start Interpreting\" to begin real-time transcription and translation, and click \"End\" to finish. The page uses two columns: the left shows time-segmented transcription, the right streams the translation.",
+      "reportTitle": "Reports & Shortcuts",
+      "reportDesc": "Click \"Generate Summary Report\" to summarize the session; reports are saved to the meeting folder under the app data directory by default. You can change the location or export Markdown.",
+      "shortcutNote": "Shortcut: {{shortcut}} (start/stop interpreting quickly on the Interpreting page)"
     }
   }
 }

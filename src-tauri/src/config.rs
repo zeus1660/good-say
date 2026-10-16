@@ -549,6 +549,10 @@ pub struct MeetingConfig {
     /// 参会人员（报告元信息，前端可提前编辑并持久化，生成报告时带入模板）
     #[serde(default)]
     pub meeting_participants: String,
+    /// 会议场景预设（meeting / course / lecture / other，十三测改动2）
+    /// 影响面板标题、报告生成模板与元信息字段、报告保存命名与报告库归档
+    #[serde(default = "default_meeting_scene")]
+    pub scene: String,
 }
 
 impl Default for MeetingConfig {
@@ -561,6 +565,7 @@ impl Default for MeetingConfig {
             asr_model_id: default_meeting_asr_model_id(),
             meeting_topic: String::new(),
             meeting_participants: String::new(),
+            scene: default_meeting_scene(),
         }
     }
 }
@@ -580,6 +585,11 @@ fn default_meeting_report_dir() -> String {
     user_data_dir()
         .map(|base| base.join("meeting").to_string_lossy().to_string())
         .unwrap_or_else(|_| "meeting".to_string())
+}
+
+/// 默认会议场景预设：会议（meeting）
+fn default_meeting_scene() -> String {
+    "meeting".to_string()
 }
 
 /// 默认会议流式 ASR 模型 ID（对应 catalog.json 中 capabilities.streaming=true 的模型）
@@ -1108,6 +1118,7 @@ mod global_model_config_tests {
                 model: "qwen2.5:7b".to_string(),
                 max_tokens: 2048,
                 temperature: 0.7,
+                enabled: None,
             },
         };
 
@@ -1138,6 +1149,7 @@ mod global_model_config_tests {
                     model: "gpt-4".to_string(),
                     max_tokens: 1024,
                     temperature: 0.5,
+                    enabled: None,
                 },
             },
             ..Default::default()

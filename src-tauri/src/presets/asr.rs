@@ -23,14 +23,17 @@
 
 use super::ModelPreset;
 use crate::backends::BackendType;
-use crate::catalog::CATALOG;
+use crate::catalog::merged_catalog;
 
 /// Get all ASR model presets (从 catalog.json 动态生成)
+///
+/// 十九测：数据源为「远程覆盖 + 内置兜底」的合并目录
+/// （远程清单拉取失败时等价于内置 catalog.json）。
 ///
 /// 每个模型只返回一个 preset（使用 default_quant），
 /// 不再支持多个量化版本的独立展示。
 pub fn get_asr_presets() -> Vec<ModelPreset> {
-    CATALOG
+    merged_catalog()
         .iter()
         .filter(|m| m.backend.as_deref() != Some("LLM"))
         .map(|m| m.to_preset())
@@ -63,8 +66,8 @@ mod tests {
     #[test]
     fn test_asr_presets_count() {
         let presets = get_asr_presets();
-        // Should have 6 ASR presets (all GGUF)
-        assert_eq!(presets.len(), 6);
+        // Should have 7 ASR presets (all GGUF)
+        assert_eq!(presets.len(), 7);
     }
 
     #[test]
@@ -82,8 +85,8 @@ mod tests {
     #[test]
     fn test_gguf_presets() {
         let gguf_presets = get_asr_presets_by_backend(BackendType::TranscribeCpp);
-        // 6 GGUF models
-        assert_eq!(gguf_presets.len(), 6);
+        // 7 GGUF models
+        assert_eq!(gguf_presets.len(), 7);
 
         // Qwen3-ASR should support Chinese
         // Note: ID no longer includes quantization suffix
@@ -118,8 +121,8 @@ mod tests {
         assert_eq!(zh_presets.len(), 5);
 
         let en_presets = get_asr_presets_by_language("en");
-        // All 6 presets support English
-        assert_eq!(en_presets.len(), 6);
+        // All 7 presets support English
+        assert_eq!(en_presets.len(), 7);
 
         let de_presets = get_asr_presets_by_language("de");
         // Qwen3-ASR, Cohere, Nemotron, Parakeet TDT, Whisper Turbo

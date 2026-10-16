@@ -16,12 +16,116 @@
   },
   "meeting": {
     "tabs": {
-      "meeting": "会议",
+      "meeting": "同传翻译",
       "report": "报告",
-      "reportEmpty": "暂无会议报告",
-      "reportEmptyDesc": "结束会议后点击「生成会议总结报告」，报告将在此展示"
+      "reportEmpty": "暂无报告",
+      "reportEmptyDesc": "结束后点击「生成总结报告」，报告将在此展示"
     },
-    "llmMissingHint": "检测到全局 LLM 未配置，译文将显示「未翻译」。请到「AI 服务」页选择服务商、填写 API Key 并保存，完成后再开始会议。"
+    "scenes": {
+      "label": "场景",
+      "quick": "快速同传",
+      "meeting": "会议",
+      "course": "课程",
+      "lecture": "讲座",
+      "other": "其他"
+    },
+    "sceneTitle": {
+      "quick": "同传翻译",
+      "meeting": "会议同传",
+      "course": "课堂实录",
+      "lecture": "讲座实录",
+      "other": "自定义记录"
+    },
+    "sceneMeta": {
+      "meeting": {
+        "field1": "会议主题",
+        "field2": "参会人员"
+      },
+      "course": {
+        "field1": "课程名",
+        "field2": "讲师"
+      },
+      "lecture": {
+        "field1": "讲座主题",
+        "field2": "主讲人"
+      },
+      "other": {
+        "field1": "自定义名称",
+        "field2": "备注"
+      }
+    },
+    "reportLibrary": {
+      "title": "报告库",
+      "newReport": "新建报告",
+      "newTitle": "新建报告",
+      "newTopicLabel": "主题名称",
+      "newTopicPlaceholder": "如：Q3 产品规划评审会",
+      "lastUpdated": "最后生成",
+      "reports": "份报告",
+      "noReports": "该主题下暂无报告",
+      "openFolder": "查看报告",
+      "renameTitle": "重命名主题文件夹",
+      "renamePlaceholder": "输入新主题名称",
+      "deleteTitle": "删除报告库",
+      "deleteDesc": "将把「{{name}}」主题文件夹及其下全部报告移入系统回收站，确定继续？",
+      "back": "返回报告库",
+      "empty": "暂无报告",
+      "emptyDesc": "点击「新建报告」创建空白报告，或结束后自动生成总结报告并按主题归档",
+      "migrated": "已迁移 {{count}} 份旧报告到「未分类」",
+      "uncategorized": "未分类",
+      "pagePrev": "上一页",
+      "pageNext": "下一页",
+      "confirm": "确认",
+      "cancel": "取消",
+      "viewEdit": "查看 / 编辑",
+      "backToFolder": "返回主题",
+      "openLocation": "打开位置",
+      "revealInFinder": "在访达中显示",
+      "audioTitle": "音频文件",
+      "audioEmpty": "暂无音频文件",
+      "audioEmptyDesc": "同传录音将自动保存到 存储位置/音频/<日期>/ 目录，可在这里播放、定位或删除",
+      "audioPlay": "播放",
+      "audioReveal": "定位",
+      "audioDelete": "删除",
+      "audioDeleteTitle": "删除音频文件",
+      "audioDeleteDesc": "将把「{{name}}」移入系统回收站，确定继续？",
+      "categoryLabel": "归类",
+      "newCategory": "＋ 新建归类",
+      "newCategoryName": "归类名称",
+      "newCategoryPlaceholder": "如：Q3 产品规划评审会",
+      "selectedCount": "已选 {{count}} 项",
+      "clearSelection": "取消选择",
+      "batchDelete": "批量删除",
+      "batchDeleteFolderTitle": "批量删除主题文件夹",
+      "batchDeleteFolderDesc": "将把选中的 {{count}} 个主题文件夹及其下共 {{reports}} 份报告移入系统回收站，确定继续？",
+      "batchDeleteReportTitle": "批量删除报告",
+      "batchDeleteReportDesc": "将把选中的 {{count}} 份报告移入系统回收站，确定继续？",
+      "batchDeleteAudioTitle": "批量删除音频文件",
+      "batchDeleteAudioDesc": "将把选中的 {{count}} 个音频文件移入系统回收站，确定继续？",
+      "audioNameTitle": "命名本次录音",
+      "audioNameLabel": "音频名称",
+      "audioNameHint": "留空将自动命名：会议_主题_月日_时分",
+      "audioRename": "重命名",
+      "audioRenameTitle": "重命名音频文件",
+      "audioRenameLabel": "音频名称",
+      "audioRenameHint": "仅修改名称，将保留 .wav 扩展名",
+      "skip": "跳过"
+    },
+    "llmMissingHint": "检测到全局 LLM 未配置，译文将显示「未翻译」。请到「AI 服务」页选择服务商、填写 API Key 并保存，完成后再开始同传。",
+    "endDialog": {
+      "title": "同传已结束",
+      "message": "本次同传已结束（时长 {{duration}}），是否保存报告？",
+      "save": "保存报告",
+      "discard": "不保存"
+    },
+    "saveDialog": {
+      "title": "保存同传报告",
+      "topicPlaceholder": "请输入归类名称，将作为报告库归档文件夹名",
+      "dirLabel": "存储位置",
+      "categoryLabel": "归类",
+      "newCategory": "＋ 新建归类",
+      "topicLabel": "归类名称"
+    }
   },
   "settings": {
     "title": "设置",
@@ -142,6 +246,8 @@
     "recommended": "推荐",
     "quantVersions": "量化版本",
     "currentUse": "当前使用",
+  "select": "使用",
+  "default": "默认",
     "downloadedCount": "已下载",
     "source": "来源",
     "totalSize": "总大小",
@@ -909,10 +1015,10 @@
       "doneTitle": "配置完成！",
       "doneDesc": "全局 LLM 已就绪，可以开始同传翻译了。",
       "usageTitle": "开始同传翻译",
-      "usageDesc": "选择已下载的 ASR 模型、设置目标语言，点击「开始会议」开始实时转写与翻译，结束点击「结束会议」。页面为原文/译文双栏：左栏按时间分段显示语音转写，右栏流式显示翻译结果。",
-      "reportTitle": "会议报告与快捷键",
-      "reportDesc": "点击「生成会议总结报告」可汇总会议内容；报告默认保存到应用数据目录下的 meeting 文件夹，可更改存储位置或导出 Markdown。",
-      "shortcutNote": "快捷键：{{shortcut}}（在同传翻译页内可快速开始/停止会议）"
+      "usageDesc": "选择已下载的 ASR 模型、设置目标语言，点击「开始同传」开始实时转写与翻译，结束点击「结束同传」。页面为原文/译文双栏：左栏按时间分段显示语音转写，右栏流式显示翻译结果。",
+      "reportTitle": "报告与快捷键",
+      "reportDesc": "点击「生成总结报告」可汇总同传内容；报告默认保存到应用数据目录下的 meeting 文件夹，可更改存储位置或导出 Markdown。",
+      "shortcutNote": "快捷键：{{shortcut}}（在同传翻译页内可快速开始/停止同传）"
     }
   }
 }

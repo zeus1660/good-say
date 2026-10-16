@@ -117,6 +117,8 @@ interface RustMeetingConfig {
   asrModelId?: string;
   meetingTopic?: string;
   meetingParticipants?: string;
+  /** 会议场景预设：meeting / course / lecture / other（十三测改动2，影响标题/模板/元信息/归档） */
+  scene?: 'meeting' | 'course' | 'lecture' | 'other';
 }
 
 // ============== Rust LLM 类型 ==============
@@ -292,6 +294,7 @@ function convertConfigFromRust(rust: RustAppConfig): AppConfig {
       asrModelId: rust.meeting.asrModelId,
       meetingTopic: rust.meeting.meetingTopic ?? '',
       meetingParticipants: rust.meeting.meetingParticipants ?? '',
+      scene: rust.meeting.scene ?? 'meeting',
     } : undefined,
     tutorialCompleted: rust.tutorialCompleted,
     versionInfoUrl: rust.versionInfoUrl,

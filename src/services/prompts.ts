@@ -2,6 +2,7 @@
 // 场景提示词（官方推荐）远程下发：从服务端拉取官方推荐提示词，失败/超时优先回退本地缓存，无缓存返回 null（由调用方回退本地内置）
 import { createLogger } from './log';
 import { getBrandServerUrl } from './brand';
+import { invoke } from '../utils/tauri';
 
 const log = createLogger('prompts');
 
@@ -34,30 +35,23 @@ export async function fetchOfficialPrompts(lang: 'zh' | 'en'): Promise<SceneProm
     return readCache(lang);
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const startedAt = Date.now();
+  const url = `${serverUrl.replace(/\/+$/, '')}/api/prompts/?lang=${lang}`;
   try {
-    const base = serverUrl.replace(/\/+$/, '');
-    const res = await fetch(`${base}/api/prompts/?lang=${lang}`, {
-      signal: controller.signal,
-      headers: { Accept: 'application/json' },
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    const data = (await res.json()) as ScenePrompt[];
+    // 经 Rust reqwest 拉取（与 updater 同网络栈，规避 WebKit fetch 问题）
+    const raw = await invoke<string>('fetch_remote_json', { url, timeoutMs: 8000 });
+    const data = JSON.parse(raw) as ScenePrompt[];
     try {
       // 成功后持久化：后续离线/失败时优先回退本次成功下发的内容
       localStorage.setItem(PROMPTS_CACHE_PREFIX + lang, JSON.stringify(data));
     } catch {
       /* 缓存失败不影响使用 */
     }
-    log.info(`Official prompts loaded from server (lang=${lang}): ${data.length} items`);
+    log.info(`Official prompts loaded from server (rust, lang=${lang}): ${data.length} items`);
     return data;
   } catch (err) {
-    log.warn('Official prompts fetch failed, use cache/fallback: ' + String(err));
+    const name = err instanceof Error ? err.name : typeof err;
+    log.warn(`Prompts fetch failed: url=${url} name=${name} msg=${String(err)} ms=${Date.now() - startedAt} online=${typeof navigator !== 'undefined' ? navigator.onLine : '?'}`);
     return readCache(lang);
-  } finally {
-    clearTimeout(timer);
   }
 }

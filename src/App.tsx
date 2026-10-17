@@ -53,6 +53,7 @@ import { useBrandConfig } from './hooks/useBrand';
 import { countWords, getSceneNameFromPromptType } from './utils/i18n';
 import { checkForUpdates, getUpdateState } from './services/updater';
 import UpdateDialog from './components/UpdateDialog';
+import ServerStatusLight from './components/ServerStatusLight';
 import PermissionModal from './components/PermissionModal';
 import AccessibilityBanner from './components/AccessibilityBanner';
 import DownloadErrorDialog from './components/DownloadErrorDialog';
@@ -2174,7 +2175,8 @@ function App() {
           data-tauri-drag-region
         >
           {/* 窗口控制按钮 */}
-          <div className="flex gap-1 pr-3">
+          <div className="flex items-center pr-3">
+            <ServerStatusLight />
             <button
               onClick={handleMinimize}
               className="w-8 h-8 flex items-center justify-center hover:bg-gray-100 rounded-lg transition-colors"

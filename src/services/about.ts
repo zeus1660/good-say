@@ -1,12 +1,13 @@
 // src/services/about.ts
-// 关于页信息远程下发：打开 AboutModal 时拉取，失败回退本地默认值（离线可用）
+// 关于页信息远程下发：打开 AboutModal 时拉取，成功后原样落库（config_kv），
+// 失败/离线回退数据库里最后一次下发数据；无数据返回 null（由调用方空占位）。
+// 不再有内置硬编码默认值（DEFAULT_ABOUT_CONFIG 已删除）。
 import { createLogger } from './log';
 import { getBrandServerUrl } from './brand';
+import { loadConfig, saveConfig } from './configStore';
+import { invoke } from '../utils/tauri';
 
 const log = createLogger('about');
-
-/** 关于配置本地缓存键：最后一次成功从服务端下发的配置，失败时优先回退缓存而非硬编码 */
-const ABOUT_CACHE_KEY = 'about.configCache';
 
 export interface AboutConfig {
   /** 应用名 */
@@ -31,84 +32,35 @@ export interface AboutConfig {
   acknowledgements: string[];
   /** 版权方（展示为 © {year} {copyright}） */
   copyright: string;
-  /** 版权声明小字（致谢下方；优先服务端下发，失败/离线回退本地默认） */
+  /** 版权声明小字（致谢下方；服务端下发） */
   attribution: string;
-}
-
-export const DEFAULT_ABOUT_CONFIG: AboutConfig = {
-  appName: '妙话·GoodSay',
-  appVersion: '',
-  updateUrl: '',
-  description: '本地优先的 AI 语音输入助手',
-  detailDescription:
-    '妙话·GoodSay 是一款免费、开源、本地优先的 AI 语音输入助手，完全运行在你的设备上。它将语音在本地转换为文字，并通过 AI 进行润色、翻译、整理和结构化处理，让你在任何应用中用说话代替键盘输入。',
-  privacyNote: '无需上传音频，不依赖云端服务，保护你的隐私。',
-  author: 'liu5xin',
-  email: 'liu5xin@139.com',
-  website: '',
-  acknowledgements: ['老幸.AI', 'whisper.cpp', 'Tauri', 'Qwen'],
-  copyright: '妙话·GoodSay',
-  attribution: '妙话·GoodSay v1.0.0 · 基于开源项目 Voconly · 保留原作者 老幸.AI 的 MIT 版权声明 · 不允许二次开发',
-};
-
-function mergeConfig(data: Partial<AboutConfig>): AboutConfig {
-  return {
-    ...DEFAULT_ABOUT_CONFIG,
-    ...data,
-    acknowledgements: Array.isArray(data.acknowledgements)
-      ? data.acknowledgements
-      : DEFAULT_ABOUT_CONFIG.acknowledgements,
-  };
-}
-
-/** 读取本地缓存的关于配置（上一次成功下发），无缓存或解析失败返回 null */
-export function readAboutCache(): AboutConfig | null {
-  try {
-    const raw = localStorage.getItem(ABOUT_CACHE_KEY);
-    if (!raw) return null;
-    return mergeConfig(JSON.parse(raw));
-  } catch {
-    return null;
-  }
 }
 
 async function fetchRemote(): Promise<AboutConfig | null> {
   const serverUrl = getBrandServerUrl();
   if (!serverUrl) {
-    // 未启用远程下发：优先回退上次成功下发的缓存，无缓存才走本地默认
-    return readAboutCache() ?? null;
+    // 未启用远程下发：直接读数据库里最后一次下发数据
+    return loadConfig<AboutConfig>('about');
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const startedAt = Date.now();
+  const url = `${serverUrl.replace(/\/+$/, '')}/api/about-config/`;
   try {
-    const base = serverUrl.replace(/\/+$/, '');
-    const res = await fetch(`${base}/api/about-config/`, {
-      signal: controller.signal,
-      headers: { Accept: 'application/json' },
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    const data = (await res.json()) as Partial<AboutConfig>;
-    const merged = mergeConfig(data);
-    try {
-      // 成功后持久化：后续离线/失败时优先回退本次成功下发的内容
-      localStorage.setItem(ABOUT_CACHE_KEY, JSON.stringify(merged));
-    } catch {
-      /* 缓存失败不影响使用 */
-    }
-    log.info('About config loaded from server: ' + serverUrl);
-    return merged;
+    // 经 Rust reqwest 拉取（与 updater 同网络栈，规避 WebKit fetch 问题）
+    const raw = await invoke<string>('fetch_remote_json', { url, timeoutMs: 8000 });
+    const data = JSON.parse(raw) as Partial<AboutConfig>;
+    // 成功后原样落库（只保留服务端最后一次下发数据），后续离线/失败时从 DB 读取
+    await saveConfig('about', data);
+    log.info('About config loaded from server (rust): ' + serverUrl);
+    return data as AboutConfig;
   } catch (err) {
-    log.warn('About config fetch failed, use cache/default: ' + String(err));
-    return readAboutCache() ?? null;
-  } finally {
-    clearTimeout(timer);
+    const name = err instanceof Error ? err.name : typeof err;
+    log.warn(`About fetch failed: url=${url} name=${name} msg=${String(err)} ms=${Date.now() - startedAt} online=${typeof navigator !== 'undefined' ? navigator.onLine : '?'}`);
+    return loadConfig<AboutConfig>('about');
   }
 }
 
-/** 打开 AboutModal 时调用：成功返回服务端配置，失败/未配置返回 null（由调用方回退本地默认） */
+/** 打开 AboutModal 时调用：成功返回服务端配置，失败/未下发返回 DB 缓存，无缓存返回 null */
 export async function fetchAboutConfig(): Promise<AboutConfig | null> {
   return fetchRemote();
 }

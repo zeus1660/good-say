@@ -35,3 +35,28 @@ pub async fn probe_brand_server(url: String) -> bool {
         }
     }
 }
+
+/// 拉取远程 JSON 文本（与 updater 同一 reqwest 网络栈）。
+///
+/// 参数 url 为完整接口地址，timeout_ms 为超时毫秒数。
+/// HTTP 非 2xx 返回 Err("HTTP <status>")；网络/超时错误返回 Err(具体原因)。
+/// 返回原始响应体文本，由前端负责 JSON 解析与落库。
+#[command]
+pub async fn fetch_remote_json(url: String, timeout_ms: u64) -> Result<String, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(timeout_ms))
+        .build()
+        .map_err(|e| format!("client build failed: {}", e))?;
+    let resp = client
+        .get(&url)
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .map_err(|e| format!("request failed: {}", e))?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status().as_u16()));
+    }
+    resp.text()
+        .await
+        .map_err(|e| format!("read body failed: {}", e))
+}

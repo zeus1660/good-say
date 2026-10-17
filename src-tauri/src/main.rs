@@ -123,6 +123,23 @@ fn emit_shortcut_event(app: &AppHandle, scene_id: &str, skip_llm: bool) {
     }
 }
 
+// ===== 服务端下发配置落库（config_kv 表，about/brand/announcement 无硬编码兜底） =====
+
+#[tauri::command]
+fn save_app_config(entries: Vec<(String, String)>) -> Result<(), String> {
+    crate::catalog::save_app_config(entries)
+}
+
+#[tauri::command]
+fn load_app_config() -> Vec<(String, String)> {
+    crate::catalog::load_app_config()
+}
+
+#[tauri::command]
+fn clear_app_config(keys: Option<Vec<String>>) -> Result<(), String> {
+    crate::catalog::clear_app_config(keys.unwrap_or_default())
+}
+
 /// 打开 macOS 系统设置中的麦克风隐私页面。
 /// 使用系统 `open` 命令处理 x-apple.systempreferences scheme，
 /// 避免 Tauri opener 插件对非 http(s) URL 的拦截。
@@ -2260,6 +2277,10 @@ fn main() {
             check_signature_changed,
             load_config,
             save_config,
+            // 服务端下发配置落库（config_kv：about/brand/announcement）
+            save_app_config,
+            load_app_config,
+            clear_app_config,
             // 激活流程命令
             activation::ensure_device_id,
             activation::get_activation_state,
@@ -2275,6 +2296,7 @@ fn main() {
             activation::deactivate,
             get_model_storage_path,
             network::probe_brand_server,
+            network::fetch_remote_json,
             config_exists,
             show_window,
             hide_window,

@@ -1,6 +1,10 @@
 // src/services/brand.ts
-// 品牌信息远程下发：优先拉取用户服务器的品牌配置，失败回退本地默认值
+// 品牌信息远程下发：优先拉取用户服务器的品牌配置，成功后原样落库（config_kv），
+// 失败/离线回退数据库里最后一次下发数据；无数据返回空占位。
+// 不再有内置硬编码默认值（DEFAULT_BRAND_CONFIG 已删除）。
 import { createLogger } from './log';
+import { clearConfig, loadConfig, saveConfig } from './configStore';
+import { invoke } from '../utils/tauri';
 
 const log = createLogger('brand');
 
@@ -30,26 +34,20 @@ export interface BrandConfig {
   logoUrl: string;
 }
 
-export const DEFAULT_BRAND_CONFIG: BrandConfig = {
-  appName: '妙话·GoodSay',
-  tagline: '本地优先的 AI 语音输入助手',
-  author: 'liu5xin',
-  email: 'liu5xin@139.com',
+/** 空占位（非硬编码文案）：数据库无下发数据时使用，展示层按空值隐藏 */
+export const EMPTY_BRAND_CONFIG: BrandConfig = {
+  appName: '',
+  tagline: '',
+  author: '',
+  email: '',
   website: '',
-  copyrightName: '妙话·GoodSay',
-  attribution: {
-    zh: '妙话·GoodSay v1.0.0 · 基于开源项目 Voconly · 保留原作者 老幸.AI 的 MIT 版权声明 · 不允许二次开发',
-    en: 'Miaohua · GoodSay v1.0.0 · Based on open-source Voconly · MIT license retained to original author 老幸.AI · Secondary development not permitted',
-  },
-  acknowledgment: {
-    zh: '感谢 老幸.AI 与开源社区的贡献',
-    en: 'Thanks to 老幸.AI and the open-source community',
-  },
+  copyrightName: '',
+  attribution: { zh: '', en: '' },
+  acknowledgment: { zh: '', en: '' },
   logoUrl: '',
 };
 
 const BRAND_SERVER_KEY = 'brand.serverUrl';
-const BRAND_CACHE_KEY = 'brand.configCache';
 
 /** 默认品牌服务器地址（本机开发环境；生产环境在此改为正式服务器地址） */
 export const DEFAULT_BRAND_SERVER_URL = 'https://www.good-say.com';
@@ -66,21 +64,12 @@ export function getBrandServerUrl(): string {
 export function setBrandServerUrl(url: string): void {
   try {
     localStorage.setItem(BRAND_SERVER_KEY, url.trim());
-    localStorage.removeItem(BRAND_CACHE_KEY);
+    // 切换服务器后清除数据库中的旧品牌配置，避免展示上一台服务器的数据
+    void clearConfig('brand');
     cached = null;
     void refreshBrandConfig();
   } catch (err) {
     log.warn('setBrandServerUrl failed: ' + String(err));
-  }
-}
-
-function readCache(): BrandConfig | null {
-  try {
-    const raw = localStorage.getItem(BRAND_CACHE_KEY);
-    if (!raw) return null;
-    return mergeConfig(JSON.parse(raw));
-  } catch {
-    return null;
   }
 }
 
@@ -99,12 +88,13 @@ function toBrandText(value: unknown, fallback: BrandText): BrandText {
   return fallback;
 }
 
-function mergeConfig(data: Partial<BrandConfig>): BrandConfig {
+/** 规范化下发数据：仅做结构补全（空占位），不注入任何硬编码文案 */
+function normalizeConfig(data: Partial<BrandConfig>): BrandConfig {
   return {
-    ...DEFAULT_BRAND_CONFIG,
+    ...EMPTY_BRAND_CONFIG,
     ...data,
-    attribution: toBrandText(data.attribution, DEFAULT_BRAND_CONFIG.attribution),
-    acknowledgment: toBrandText(data.acknowledgment, DEFAULT_BRAND_CONFIG.acknowledgment),
+    attribution: toBrandText(data.attribution, EMPTY_BRAND_CONFIG.attribution),
+    acknowledgment: toBrandText(data.acknowledgment, EMPTY_BRAND_CONFIG.acknowledgment),
   };
 }
 
@@ -114,34 +104,25 @@ let inflight: Promise<BrandConfig> | null = null;
 async function fetchRemote(): Promise<BrandConfig> {
   const serverUrl = getBrandServerUrl();
   if (!serverUrl) {
-    return readCache() ?? DEFAULT_BRAND_CONFIG;
+    // 未启用远程下发：直接读数据库里最后一次下发数据
+    return (await loadConfig<BrandConfig>('brand')) ?? EMPTY_BRAND_CONFIG;
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3000);
+  const startedAt = Date.now();
+  const url = `${serverUrl.replace(/\/+$/, '')}/api/brand-config/`;
   try {
-    const base = serverUrl.replace(/\/+$/, '');
-    const res = await fetch(`${base}/api/brand-config/`, {
-      signal: controller.signal,
-      headers: { Accept: 'application/json' },
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    const data = (await res.json()) as Partial<BrandConfig>;
-    const merged = mergeConfig(data);
-    try {
-      localStorage.setItem(BRAND_CACHE_KEY, JSON.stringify(merged));
-    } catch {
-      /* 缓存失败不影响使用 */
-    }
-    log.info('Brand config loaded from server: ' + serverUrl);
+    // 经 Rust reqwest 拉取（与 updater 同网络栈，规避 WebKit fetch 问题）
+    const raw = await invoke<string>('fetch_remote_json', { url, timeoutMs: 3000 });
+    const data = JSON.parse(raw) as Partial<BrandConfig>;
+    const merged = normalizeConfig(data);
+    // 成功后原样落库（只保留服务端最后一次下发数据）
+    await saveConfig('brand', merged);
+    log.info('Brand config loaded from server (rust): ' + serverUrl);
     return merged;
   } catch (err) {
-    log.warn('Brand config fetch failed, use cache/default: ' + String(err));
-    return readCache() ?? DEFAULT_BRAND_CONFIG;
-  } finally {
-    clearTimeout(timer);
+    const name = err instanceof Error ? err.name : typeof err;
+    log.warn(`Brand fetch failed: url=${url} name=${name} msg=${String(err)} ms=${Date.now() - startedAt} online=${typeof navigator !== 'undefined' ? navigator.onLine : '?'}`);
+    return (await loadConfig<BrandConfig>('brand')) ?? EMPTY_BRAND_CONFIG;
   }
 }
 

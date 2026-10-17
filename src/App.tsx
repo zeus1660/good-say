@@ -588,6 +588,13 @@ function App() {
   // 进入试用模式：写入试用态并放行主界面（剩余 8 次语音输入；强制计数在 Rust 层）
   const handleTrial = useCallback(async () => {
     try {
+      // 试用配额已耗尽时禁止再次进入试用（前端兜底；Rust enter_trial 强制兜底）
+      const cur = await getTrialState();
+      if (cur.enabled && cur.used >= TRIAL_MAX_USES) {
+        setIsQuotaExhausted(true);
+        setTrialRemaining(0);
+        return;
+      }
       const trial = await enterTrial();
       setTrialRemaining(TRIAL_MAX_USES - trial.used);
       setActivationPhase('trial');

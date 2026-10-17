@@ -167,7 +167,7 @@ export default function ActivationPage({ deviceId, appName, onActivated, onTrial
             </button>
           </form>
 
-          {onTrial && (
+          {onTrial && !isQuotaExhausted && (
             <button
               type="button"
               onClick={async () => { await onTrial(); }}

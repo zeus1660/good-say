@@ -16,7 +16,6 @@ export default function ServerStatusLight() {
   const [result, setResult] = useState<ServerStatusResult | null>(null);
   const [open, setOpen] = useState(false);
   const checkingRef = useRef(false);
-  const autoCheckedRef = useRef(false);
 
   const runCheck = useCallback(async () => {
     if (checkingRef.current) return;
@@ -34,10 +33,10 @@ export default function ServerStatusLight() {
     }
   }, []);
 
-  // 启动后自动检查一次
+  // 启动后自动检查一次。
+  // StrictMode 开发模式下 Effect 双执行：首轮 timer 被 cleanup 清除，
+  // 第二轮重新创建并触发；checkingRef 防重入，不会重复发起。
   useEffect(() => {
-    if (autoCheckedRef.current) return;
-    autoCheckedRef.current = true;
     const timer = setTimeout(() => {
       void runCheck();
     }, 1200);

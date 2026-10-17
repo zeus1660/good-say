@@ -161,6 +161,12 @@ pub fn get_trial_state() -> Result<TrialState, String> {
 #[tauri::command]
 pub fn enter_trial() -> Result<TrialState, String> {
     let mut file = load_file()?;
+    // 试用配额已耗尽时禁止重置续用（防绕过：试用结束必须激活，UI 层已隐藏按钮）
+    if let Some(t) = &file.trial {
+        if t.enabled && t.used >= TRIAL_MAX_USES {
+            return Err("试用次数已用完，请激活后继续使用".to_string());
+        }
+    }
     let trial = TrialState { enabled: true, used: 0 };
     file.trial = Some(trial.clone());
     save_file(&file)?;

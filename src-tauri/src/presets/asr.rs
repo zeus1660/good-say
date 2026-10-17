@@ -25,10 +25,10 @@ use super::ModelPreset;
 use crate::backends::BackendType;
 use crate::catalog::merged_catalog;
 
-/// Get all ASR model presets (从 catalog.json 动态生成)
+/// Get all ASR model presets (服务端下发清单动态生成)
 ///
-/// 十九测：数据源为「远程覆盖 + 内置兜底」的合并目录
-/// （远程清单拉取失败时等价于内置 catalog.json）。
+/// 十九测：数据源为「服务端下发 + 本地数据库缓存」的目录
+/// （拉取失败时使用本地缓存，不再有内置硬编码清单）。
 ///
 /// 每个模型只返回一个 preset（使用 default_quant），
 /// 不再支持多个量化版本的独立展示。

@@ -1,12 +1,10 @@
-//! Model catalog loaded from JSON configuration
+//! Model catalog loaded from server (`GET /api/models/`) and persisted locally.
 //!
-//! Provides model metadata including benchmark scores from `catalog.json`.
-//! Scores are stored as 0-100 and converted to 0.0-1.0 for UI display.
-//!
-//! 十九测：支持「远程清单拉取 + 内置合并」
-//! - 启动时异步拉取 `GET {base}/api/models/`
-//! - base 优先读环境变量 `VOCONLY_UPDATE_URL`，未设置则回退 `https://www.good-say.com`
-//! - 远程条目按 id 覆盖内置；远程缺失字段用内置同 id 兜底；网络失败静默回退内置
+//! 服务端下发唯一数据源（本地数据库持久化）：
+//! - 启动/刷新时异步拉取 `GET {base}/api/models/`，base 优先读环境变量
+//!   `VOCONLY_UPDATE_URL`，未设置则回退 `https://www.good-say.com`
+//! - 拉取成功后全量写入本地数据库（model_catalog.db），离线时从库加载缓存
+//! - 不再有内置硬编码清单（catalog.json 已移除）
 
 use crate::backends::BackendType;
 use crate::presets::{DownloadSourceInfo, ModelPreset, SourceLink};
@@ -14,6 +12,8 @@ use log::{info, warn};
 use once_cell::sync::Lazy;
 use serde::Deserialize;
 use std::sync::Mutex;
+
+mod catalog_db;
 
 /// 远程清单默认地址（未设置 `VOCONLY_UPDATE_URL` 时的回退）
 const DEFAULT_CATALOG_BASE_URL: &str = "https://www.good-say.com";
@@ -23,12 +23,6 @@ const CATALOG_ENV_VAR: &str = "VOCONLY_UPDATE_URL";
 const CATALOG_TIMEOUT_SECS: u64 = 15;
 /// 远程拉取自定义 UA
 const CATALOG_USER_AGENT: &str = "GoodSay-Catalog";
-
-/// Root catalog structure
-#[derive(Deserialize)]
-struct CatalogRoot {
-    models: Vec<CatalogModel>,
-}
 
 /// Single model entry in the catalog
 #[derive(Deserialize, Debug, Clone)]
@@ -50,6 +44,9 @@ pub struct CatalogModel {
     pub sources: Option<Vec<SourceLink>>,
     pub files: Option<Vec<CatalogFile>>, // GGUF multi-quantization variants
     pub default_quant: Option<String>,   // Default quantization version
+    /// Brand logo: full URL or builtin icon filename (e.g. qwen.png / nvidia.svg)
+    #[serde(default)]
+    pub logo: Option<String>,
 }
 
 /// Model capabilities
@@ -180,6 +177,7 @@ impl CatalogModel {
                     f.quant.clone(),
                 );
                 preset.source_urls = self.source_links();
+                preset.logo = self.logo.clone();
                 return preset;
             }
 
@@ -222,6 +220,7 @@ impl CatalogModel {
                     f.quant.clone(),
                 );
                 preset.source_urls = self.source_links();
+                preset.logo = self.logo.clone();
                 return preset;
             }
         }
@@ -254,6 +253,7 @@ impl CatalogModel {
             self.speed_score.map(|s| s as f32 / 100.0),
         );
         preset.source_urls = self.source_links();
+        preset.logo = self.logo.clone();
         preset
     }
 
@@ -267,34 +267,23 @@ impl CatalogModel {
     }
 }
 
-/// Global catalog instance (loaded once at startup)
-///
-/// 内置兜底目录：远程清单拉取失败或尚未完成时使用。
-pub static CATALOG: Lazy<Vec<CatalogModel>> = Lazy::new(|| {
-    let root: CatalogRoot = serde_json::from_str(include_str!("catalog.json"))
-        .expect("catalog.json should be valid JSON");
-    root.models
-});
-
-/// 远程清单覆盖层（启动时异步刷新；拉取失败保持 `None` 即纯内置）
+/// 模型清单内存覆盖层（服务端下发/本地数据库加载后写入）
 static REMOTE_OVERLAY: Lazy<Mutex<Option<Vec<CatalogModel>>>> =
     Lazy::new(|| Mutex::new(None));
 
-/// 获取当前生效的目录（远程覆盖 + 内置兜底）
+/// 获取当前生效的目录（服务端下发为准；无数据返回空列表）
 pub fn merged_catalog() -> Vec<CatalogModel> {
     let overlay = REMOTE_OVERLAY
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    overlay
-        .clone()
-        .unwrap_or_else(|| CATALOG.iter().cloned().collect())
+    overlay.clone().unwrap_or_default()
 }
 
 /// Find a model by ID (case-insensitive match)
 ///
 /// Note: Uses case-insensitive matching because `get_base_model_id` returns
-/// lowercase IDs, but catalog.json preserves original case (e.g., "Qwen3-ASR-1.7B").
-/// 十九测：从「远程覆盖 + 内置兜底」的合并目录中查找。
+/// lowercase IDs, but server model ids preserve original case (e.g., "Qwen3-ASR-1.7B").
+/// 从「服务端下发 + 本地数据库缓存」的目录中查找。
 pub fn find_model(id: &str) -> Option<CatalogModel> {
     let id_lower = id.to_lowercase();
     merged_catalog()
@@ -321,54 +310,57 @@ struct RemoteCatalogResponse {
 /// 远程清单条目
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RemoteModelItem {
-    id: String,
-    name: String,
+pub(crate) struct RemoteModelItem {
+    pub(crate) id: String,
+    pub(crate) name: String,
     #[serde(default)]
-    description: Option<String>,
+    pub(crate) description: Option<String>,
     #[serde(default)]
-    source: Option<String>,
+    pub(crate) source: Option<String>,
     /// 服务端形式：`downloadUrl`（单个下载地址）
     #[serde(default)]
-    download_url: Option<String>,
+    pub(crate) download_url: Option<String>,
     /// 契约形式：`download_urls`（下载源数组）
     #[serde(default, alias = "download_urls")]
-    download_urls: Option<Vec<RemoteDownloadSource>>,
-    /// 服务端形式：`fileSize`（字符串，如 "0.6B" / "123MB"）
-    #[serde(default, alias = "size")]
-    file_size: Option<String>,
+    pub(crate) download_urls: Option<Vec<RemoteDownloadSource>>,
+    /// 服务端形式：`fileSize`（兼容两种下发类型：字符串 "0.6B"/"123MB" 或数字字节数）
+    #[serde(default, alias = "size", deserialize_with = "de_opt_file_size")]
+    pub(crate) file_size: Option<String>,
     /// 服务端形式：`quantization`
     #[serde(default, alias = "quant")]
-    quantization: Option<String>,
+    pub(crate) quantization: Option<String>,
     /// 服务端形式：`sceneTag`（streaming / non-streaming）
     #[serde(default, alias = "streaming")]
-    scene_tag: Option<String>,
+    pub(crate) scene_tag: Option<String>,
     /// 契约形式：`streaming`（布尔）
     #[serde(default)]
-    streaming: Option<bool>,
+    pub(crate) streaming: Option<bool>,
     #[serde(default)]
-    languages: Vec<String>,
+    pub(crate) languages: Vec<String>,
     #[serde(default)]
-    accuracy_score: Option<u32>,
+    pub(crate) accuracy_score: Option<u32>,
     #[serde(default)]
-    speed_score: Option<u32>,
+    pub(crate) speed_score: Option<u32>,
     /// 服务端形式：`variants`（全量化版本数组）
     #[serde(default)]
-    variants: Option<Vec<RemoteQuantVariant>>,
+    pub(crate) variants: Option<Vec<RemoteQuantVariant>>,
+    /// 品牌 logo：完整 URL 或内置图标文件名（服务端下发）
+    #[serde(default)]
+    pub(crate) logo: Option<String>,
 }
 
 /// 远程量化版本条目（服务端 variants 数组元素）
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RemoteQuantVariant {
+pub(crate) struct RemoteQuantVariant {
     #[serde(default)]
-    quantization: String,
+    pub(crate) quantization: String,
     #[serde(default)]
-    filename: String,
+    pub(crate) filename: String,
     #[serde(default)]
-    size_bytes: u64,
+    pub(crate) size_bytes: u64,
     #[serde(default)]
-    is_recommended: bool,
+    pub(crate) is_recommended: bool,
 }
 
 /// 远程下载源条目（契约形式）
@@ -383,16 +375,34 @@ struct RemoteDownloadSource {
     priority: u8,
 }
 
-/// 将远程条目映射为 `CatalogModel`，缺失字段用内置同 id 兜底
-fn remote_to_catalog_model(item: RemoteModelItem, builtin: Option<&CatalogModel>) -> CatalogModel {
-    // streaming 判定：scene_tag 优先，其次 streaming 布尔，最后内置兜底
+/// `fileSize` 兼容反序列化：服务端可能下发字符串（"0.6B"/"123MB"）或数字（字节数）
+fn de_opt_file_size<'de, D>(d: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum StrOrNum {
+        Str(String),
+        Num(i64),
+        Float(f64),
+    }
+    match Option::<StrOrNum>::deserialize(d)? {
+        None => Ok(None),
+        Some(StrOrNum::Str(s)) => Ok(Some(s)),
+        Some(StrOrNum::Num(n)) => Ok(Some(n.to_string())),
+        Some(StrOrNum::Float(f)) => Ok(Some(f.to_string())),
+    }
+}
+
+/// 将远程条目映射为 `CatalogModel`（服务端下发为准，缺失字段用默认值）
+fn remote_to_catalog_model(item: RemoteModelItem) -> CatalogModel {
+    // streaming 判定：scene_tag 优先，其次 streaming 布尔，默认 false
     let streaming = match (&item.scene_tag, item.streaming) {
         (Some(tag), _) => tag.eq_ignore_ascii_case("streaming"),
         (None, Some(s)) => s,
-        (None, None) => builtin.map(|b| b.capabilities.streaming).unwrap_or(false),
+        (None, None) => false,
     };
-    let translate = builtin.map(|b| b.capabilities.translate).unwrap_or(false);
-    let lang_detect = builtin.map(|b| b.capabilities.lang_detect).unwrap_or(false);
 
     // 下载源：优先 download_urls 数组，其次单一下载地址
     let mut download_sources: Vec<DownloadSource> = Vec::new();
@@ -424,7 +434,7 @@ fn remote_to_catalog_model(item: RemoteModelItem, builtin: Option<&CatalogModel>
         }
     }
 
-    // 量化变体：优先远程 variants（全量化版本），其次内置 files，最后按 quantization 构造单变体
+    // 量化变体：优先服务端 variants（全量化版本），其次按 quantization 构造单变体
     let files = item
         .variants
         .as_ref()
@@ -440,7 +450,6 @@ fn remote_to_catalog_model(item: RemoteModelItem, builtin: Option<&CatalogModel>
                 .collect::<Vec<_>>()
         })
         .filter(|files| !files.is_empty())
-        .or_else(|| builtin.and_then(|b| b.files.clone()))
         .or_else(|| {
             item.quantization.as_ref().map(|quant| {
                 let filename = item
@@ -463,7 +472,7 @@ fn remote_to_catalog_model(item: RemoteModelItem, builtin: Option<&CatalogModel>
             })
         });
 
-    // 推荐量化：优先服务端 quantization，其次 variants 中 is_recommended，再内置兜底
+    // 推荐量化：优先服务端 quantization，其次 variants 中 is_recommended
     let default_quant = item
         .quantization
         .clone()
@@ -472,81 +481,44 @@ fn remote_to_catalog_model(item: RemoteModelItem, builtin: Option<&CatalogModel>
                 .as_ref()
                 .and_then(|vs| vs.iter().find(|v| v.is_recommended))
                 .map(|v| v.quantization.clone())
-        })
-        .or_else(|| builtin.and_then(|b| b.default_quant.clone()));
+        });
 
     CatalogModel {
         id: item.id,
         name: item.name,
-        architecture: builtin.and_then(|b| b.architecture.clone()),
-        backend: builtin.and_then(|b| b.backend.clone()),
-        languages: if item.languages.is_empty() {
-            builtin.map(|b| b.languages.clone()).unwrap_or_default()
-        } else {
-            item.languages
-        },
+        architecture: None,
+        backend: None,
+        languages: item.languages,
         capabilities: CatalogCapabilities {
             streaming,
-            translate,
-            lang_detect,
+            translate: false,
+            lang_detect: false,
         },
-        speed_score: item
-            .speed_score
-            .or_else(|| builtin.and_then(|b| b.speed_score)),
-        accuracy_score: item
-            .accuracy_score
-            .or_else(|| builtin.and_then(|b| b.accuracy_score)),
-        description: item
-            .description
-            .or_else(|| builtin.and_then(|b| b.description.clone())),
-        size: item
-            .file_size
-            .clone()
-            .or_else(|| builtin.and_then(|b| b.size.clone())),
+        speed_score: item.speed_score,
+        accuracy_score: item.accuracy_score,
+        description: item.description,
+        size: item.file_size,
         download_urls: if download_sources.is_empty() {
-            builtin.and_then(|b| b.download_urls.clone())
+            None
         } else {
             Some(download_sources)
         },
-        sources: builtin.and_then(|b| b.sources.clone()),
+        sources: None,
         files,
         default_quant,
+        logo: item.logo,
     }
 }
 
-/// 合并远程清单与内置目录（远程按 id 覆盖，内置兜底）
-fn merge_catalogs(remote_items: Vec<RemoteModelItem>) -> Vec<CatalogModel> {
-    let builtin = CATALOG.iter().cloned().collect::<Vec<_>>();
-
-    // 远程条目映射（字段缺失用内置同 id 兜底）
-    let mut remote_models: Vec<CatalogModel> = Vec::new();
-    let mut remote_ids: Vec<String> = Vec::new();
-    for item in remote_items {
-        let builtin_match = builtin.iter().find(|b| b.id.eq_ignore_ascii_case(&item.id));
-        // 跳过完全无下载信息的远程条目（无法展示也无法下载）
-        if builtin_match.is_none()
-            && item.download_url.is_none()
-            && item.download_urls.is_none()
-        {
-            warn!(
-                "[Catalog] Skipping remote model '{}' without download info",
-                item.id
-            );
-            continue;
-        }
-        remote_ids.push(item.id.to_lowercase());
-        remote_models.push(remote_to_catalog_model(item, builtin_match));
-    }
-
-    // 内置中未被远程覆盖的保留
-    let mut merged: Vec<CatalogModel> = Vec::with_capacity(builtin.len() + remote_models.len());
-    for b in &builtin {
-        if !remote_ids.contains(&b.id.to_lowercase()) {
-            merged.push(b.clone());
-        }
-    }
-    merged.extend(remote_models);
-    merged
+/// 服务端下发清单 → `CatalogModel` 列表（无内置兜底）
+///
+/// 跳过完全无下载信息的条目（无法展示也无法下载）。
+fn remote_items_to_catalog(items: Vec<RemoteModelItem>) -> Vec<CatalogModel> {
+    items
+        .into_iter()
+        .filter(|item| item.download_url.is_some() || item.download_urls.is_some())
+        .map(remote_to_catalog_model)
+        .collect()
 }
 
 /// 解析大小字符串（如 "0.6B" / "123MB" / "1073741824"）为字节数
@@ -567,12 +539,16 @@ fn parse_size_to_bytes(s: &str) -> Option<u64> {
     s.parse().ok()
 }
 
-/// 从远程拉取模型清单并合并到内置目录（十九测）
+/// 从远程拉取模型清单并全量持久化到本地数据库（十九测）
 ///
 /// - 地址优先读环境变量 `VOCONLY_UPDATE_URL`，未设置则回退 `https://www.good-say.com`
 /// - 约 15s 超时 + 自定义 UA（复用 updater.rs 的 reqwest 模式）
-/// - 远程按 id 覆盖内置；远程缺失字段用内置兜底；网络失败静默回退内置
+/// - 拉取成功后全量落库（model_catalog.db）并更新内存 overlay；
+///   拉取失败时保持本地数据库缓存的 overlay（离线可用）
 pub async fn refresh_catalog_from_remote() {
+    // 0. 先用本地数据库缓存填充 overlay（离线启动也有数据）
+    load_overlay_from_db();
+
     let base = std::env::var(CATALOG_ENV_VAR)
         .map(|s| s.trim().trim_end_matches('/').to_string())
         .unwrap_or_else(|_| DEFAULT_CATALOG_BASE_URL.to_string());
@@ -587,7 +563,7 @@ pub async fn refresh_catalog_from_remote() {
     {
         Ok(c) => c,
         Err(e) => {
-            warn!("[Catalog] Failed to create HTTP client, fallback to builtin: {}", e);
+            warn!("[Catalog] Failed to create HTTP client, keep local cache: {}", e);
             return;
         }
     };
@@ -595,14 +571,14 @@ pub async fn refresh_catalog_from_remote() {
     let response = match client.get(&url).send().await {
         Ok(r) => r,
         Err(e) => {
-            warn!("[Catalog] Remote catalog request failed, fallback to builtin: {}", e);
+            warn!("[Catalog] Remote catalog request failed, keep local cache: {}", e);
             return;
         }
     };
 
     if !response.status().is_success() {
         warn!(
-            "[Catalog] Remote catalog HTTP {}, fallback to builtin",
+            "[Catalog] Remote catalog HTTP {}, keep local cache",
             response.status()
         );
         return;
@@ -611,34 +587,47 @@ pub async fn refresh_catalog_from_remote() {
     let parsed: RemoteCatalogResponse = match response.json().await {
         Ok(p) => p,
         Err(e) => {
-            warn!("[Catalog] Failed to parse remote catalog, fallback to builtin: {}", e);
+            warn!("[Catalog] Failed to parse remote catalog, keep local cache: {}", e);
             return;
         }
     };
 
-    // maxItems 截断（服务端声明的条数上限）
-    let mut items = parsed.items;
-    if let Some(max) = parsed.max_items {
-        if items.len() > max {
-            items.truncate(max);
-        }
-    }
+    // maxItems 仅作兼容读取，不再用于截断：服务端下发多少模型就全量展示多少
+    let items = parsed.items;
 
     if items.is_empty() {
-        warn!("[Catalog] Remote catalog returned empty items, fallback to builtin");
+        warn!("[Catalog] Remote catalog returned empty items, keep local cache");
         return;
     }
 
-    let merged = merge_catalogs(items);
+    // 全量持久化到本地数据库（失败不阻断内存 overlay 更新）
+    if let Err(e) = catalog_db::upsert_all(&items) {
+        warn!("[Catalog] Failed to persist remote catalog to db: {}", e);
+    }
+
+    let models = remote_items_to_catalog(items);
     info!(
-        "[Catalog] Remote catalog merged: {} models (builtin {} + remote overlays)",
-        merged.len(),
-        CATALOG.len()
+        "[Catalog] Remote catalog applied: {} models (server as source of truth)",
+        models.len()
     );
 
     if let Ok(mut overlay) = REMOTE_OVERLAY.lock() {
-        *overlay = Some(merged);
-        info!("[Catalog] Remote catalog overlay applied");
+        *overlay = Some(models);
+        info!("[Catalog] Remote catalog overlay updated");
+    }
+}
+
+/// 从本地数据库加载模型清单缓存到 overlay（离线/启动早期兜底）
+fn load_overlay_from_db() {
+    let items = catalog_db::load_all();
+    if items.is_empty() {
+        return;
+    }
+    let models = remote_items_to_catalog(items);
+    let count = models.len();
+    if let Ok(mut overlay) = REMOTE_OVERLAY.lock() {
+        *overlay = Some(models);
+        info!("[Catalog] Loaded {} models from local db cache", count);
     }
 }
 
@@ -647,52 +636,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn remote_merge_overrides_builtin_and_keeps_builtin_fallback() {
-        // 远程覆盖同 id（Qwen3-ASR-1.7B）
-        let remote = vec![RemoteModelItem {
-            id: "Qwen3-ASR-1.7B".to_string(),
-            name: "Qwen3-ASR-1.7B (remote)".to_string(),
-            description: None,
-            source: Some("ModelScope".to_string()),
-            download_url: Some("https://example.com/qwen.gguf".to_string()),
-            download_urls: None,
-            file_size: Some("123MB".to_string()),
-            quantization: Some("Q8_0".to_string()),
-            scene_tag: Some("streaming".to_string()),
-            streaming: None,
-            languages: Vec::new(),
-            accuracy_score: None,
-            speed_score: None,
-            variants: None,
-        }];
-        let merged = merge_catalogs(remote);
-
-        // 远程同 id 覆盖内置（名称来自远程）
-        let qwen = merged
-            .iter()
-            .find(|m| m.id.eq_ignore_ascii_case("qwen3-asr-1.7b"))
-            .expect("remote model should be merged");
-        assert_eq!(qwen.name, "Qwen3-ASR-1.7B (remote)");
-        assert!(qwen.capabilities.streaming, "sceneTag=streaming 应推导为流式");
-        // 远程未提供 files 时，字段级兜底内置 files（量化变体不丢失）
-        assert!(
-            qwen.files.as_ref().is_some_and(|f| !f.is_empty()),
-            "builtin files should be kept as fallback"
-        );
-
-        // 内置兜底：未被覆盖的内置模型全部保留
-        for builtin_id in ["parakeet-tdt-0.6b-v3", "whisper-large-v3-turbo"] {
-            assert!(
-                merged.iter().any(|m| m.id.eq_ignore_ascii_case(builtin_id)),
-                "builtin model '{}' should be kept as fallback",
-                builtin_id
-            );
-        }
-    }
-
-    #[test]
     fn remote_new_model_builds_quant_variant_and_parses_size() {
-        // 全新远程模型（内置无此 id）：按 quantization/file_size 构造单量化变体
+        // 全新远程模型（服务端下发）：按 quantization/file_size 构造单量化变体
         let remote = vec![RemoteModelItem {
             id: "brand-new-remote-0.6b".to_string(),
             name: "Brand New Remote".to_string(),
@@ -708,12 +653,13 @@ mod tests {
             accuracy_score: Some(80),
             speed_score: Some(90),
             variants: None,
+            logo: None,
         }];
-        let merged = merge_catalogs(remote);
+        let merged = remote_items_to_catalog(remote);
         let m = merged
             .iter()
             .find(|m| m.id == "brand-new-remote-0.6b")
-            .expect("remote new model should be merged");
+            .expect("remote new model should be mapped");
         assert_eq!(m.description.as_deref(), Some("remote desc"));
         assert!(!m.capabilities.streaming, "sceneTag=non-streaming 应推导为非流式");
         let files = m.files.as_ref().expect("quant variant should be built");
@@ -746,8 +692,9 @@ mod tests {
             accuracy_score: None,
             speed_score: None,
             variants: None,
+            logo: None,
         }];
-        let merged = merge_catalogs(remote);
+        let merged = remote_items_to_catalog(remote);
         assert!(
             merged.iter().all(|m| m.id != "no-download-model"),
             "remote model without download info should be skipped"
@@ -755,8 +702,8 @@ mod tests {
     }
 
     #[test]
-    fn remote_variants_override_builtin_files() {
-        // 远程提供全量化 variants：应覆盖内置 files，并解析 isRecommended 为默认量化
+    fn remote_variants_build_full_files() {
+        // 服务端提供全量化 variants：生成全量化文件列表，isRecommended 决定默认量化
         let remote = vec![RemoteModelItem {
             id: "parakeet-tdt-0.6b-v3".to_string(),
             name: "Parakeet TDT 0.6B v3".to_string(),
@@ -785,75 +732,20 @@ mod tests {
                     is_recommended: true,
                 },
             ]),
+            logo: None,
         }];
-        let merged = merge_catalogs(remote);
+        let merged = remote_items_to_catalog(remote);
         let m = merged
             .iter()
             .find(|m| m.id == "parakeet-tdt-0.6b-v3")
-            .expect("remote model should be merged");
+            .expect("remote model should be mapped");
         let files = m.files.as_ref().expect("variants should be built");
-        assert_eq!(files.len(), 2, "远程 variants 应生成全量化文件列表");
+        assert_eq!(files.len(), 2, "服务端 variants 应生成全量化文件列表");
         assert_eq!(files[0].quant, "Q4_K_M");
         assert_eq!(files[0].size_bytes, 485425504);
         assert_eq!(files[1].quant, "Q8_0");
         // isRecommended 生效：default_quant 优先推荐版本
         assert_eq!(m.default_quant.as_deref(), Some("Q8_0"));
-    }
-
-    #[test]
-    fn remote_variants_empty_falls_back_to_builtin() {
-        // 远程 variants 为空数组：应回退内置 files，不丢失量化版本
-        let remote = vec![RemoteModelItem {
-            id: "Qwen3-ASR-1.7B".to_string(),
-            name: "Qwen3-ASR 1.7B".to_string(),
-            description: None,
-            source: None,
-            download_url: None,
-            download_urls: None,
-            file_size: None,
-            quantization: None,
-            scene_tag: None,
-            streaming: None,
-            languages: Vec::new(),
-            accuracy_score: None,
-            speed_score: None,
-            variants: Some(Vec::new()),
-        }];
-        let merged = merge_catalogs(remote);
-        let m = merged
-            .iter()
-            .find(|m| m.id == "Qwen3-ASR-1.7B")
-            .expect("remote model should be merged");
-        let files = m.files.as_ref().expect("builtin files fallback");
-        assert_eq!(files.len(), 3, "内置全量化版本应完整保留");
-        assert_eq!(m.default_quant.as_deref(), Some("Q8_0"));
-    }
-
-    #[test]
-    fn catalog_loads_successfully() {
-        assert!(!CATALOG.is_empty(), "catalog should contain models");
-    }
-
-    #[test]
-    fn scores_are_valid() {
-        for model in CATALOG.iter() {
-            if let Some(speed) = model.speed_score {
-                assert!((0..=100).contains(&speed), "speed_score should be 0-100");
-            }
-            if let Some(acc) = model.accuracy_score {
-                assert!((0..=100).contains(&acc), "accuracy_score should be 0-100");
-            }
-        }
-    }
-
-    #[test]
-    fn can_find_models() {
-        // Original case
-        assert!(find_model("Qwen3-ASR-1.7B").is_some());
-        assert!(find_model("cohere-transcribe-03-2026").is_some());
-        // Lowercase (from get_base_model_id)
-        assert!(find_model("qwen3-asr-1.7b").is_some());
-        assert!(find_model("parakeet-unified-en-0.6b").is_some());
     }
 
     #[test]
@@ -912,6 +804,37 @@ mod tests {
     }
 
     #[test]
+    fn remote_item_parses_numeric_file_size() {
+        // 生产 API 实测：fileSize 下发为数字（字节数），客户端须兼容解析
+        let json_data = r#"{
+            "id": "parakeet-tdt-0.6b-v3",
+            "name": "Parakeet TDT 0.6B v3",
+            "description": "NVIDIA高效流式转写",
+            "source": "HuggingFace",
+            "downloadUrl": "https://modelscope.cn/models/voconly/parakeet-tdt-0.6b-v3-gguf/resolve/main/parakeet-tdt-0.6b-v3-Q8_0.gguf",
+            "fileSize": 739508576,
+            "quantization": "Q8_0",
+            "logo": "https://www.good-say.com/static/icons/nvidia.svg",
+            "sceneTag": "streaming",
+            "variants": [
+                {"quantization": "Q4_K_M", "filename": "parakeet-tdt-0.6b-v3-Q4_K_M.gguf", "sizeBytes": 485425504, "isRecommended": false},
+                {"quantization": "Q8_0", "filename": "parakeet-tdt-0.6b-v3-Q8_0.gguf", "sizeBytes": 739508576, "isRecommended": true}
+            ]
+        }"#;
+
+        let item: RemoteModelItem = serde_json::from_str(json_data)
+            .expect("numeric fileSize should deserialize without error");
+        assert_eq!(item.id, "parakeet-tdt-0.6b-v3");
+        assert_eq!(item.file_size.as_deref(), Some("739508576"));
+        assert_eq!(item.scene_tag.as_deref(), Some("streaming"));
+        assert_eq!(item.logo.as_deref(), Some("https://www.good-say.com/static/icons/nvidia.svg"));
+        let vs = item.variants.expect("variants should parse");
+        assert_eq!(vs.len(), 2);
+        assert_eq!(vs[1].size_bytes, 739508576);
+        assert!(vs[1].is_recommended);
+    }
+
+    #[test]
     fn backward_compatibility() {
         // Test that models without new fields still work
         let json_data = r#"{
@@ -937,29 +860,118 @@ mod tests {
     }
 
     #[test]
-    fn presets_generated_correctly() {
-        let presets: Vec<_> = CATALOG
-            .iter()
-            .filter(|m| m.backend.as_deref() != Some("LLM"))
-            .flat_map(|m| m.to_presets())
-            .collect();
+    fn db_roundtrip_persists_and_loads() {
+        // 服务端下发（含 Whisper base 全量化 variants）→ 落库 → 读回，数据一致
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static COUNTER: AtomicU32 = AtomicU32::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "goodsay_catalog_test_{}.db",
+            COUNTER.fetch_add(1, Ordering::SeqCst)
+        ));
 
-        assert!(!presets.is_empty(), "should generate presets");
+        let items = vec![RemoteModelItem {
+            id: "Whisper base".to_string(),
+            name: "Whisper base".to_string(),
+            description: Some("OpenAI 多语言 ASR，适合轻量同传".to_string()),
+            source: Some("官方仓库直链".to_string()),
+            download_url: Some(
+                "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q8_0.bin"
+                    .to_string(),
+            ),
+            download_urls: None,
+            file_size: None,
+            quantization: Some("q8_0".to_string()),
+            scene_tag: Some("streaming".to_string()),
+            streaming: None,
+            languages: Vec::new(),
+            accuracy_score: None,
+            speed_score: None,
+            variants: Some(vec![
+                RemoteQuantVariant {
+                    quantization: "fp16 原始".to_string(),
+                    filename: "ggml-base.bin".to_string(),
+                    size_bytes: 155189248,
+                    is_recommended: false,
+                },
+                RemoteQuantVariant {
+                    quantization: "q8_0".to_string(),
+                    filename: "ggml-base-q8_0.bin".to_string(),
+                    size_bytes: 85773517,
+                    is_recommended: true,
+                },
+            ]),
+            logo: Some("openai.png".to_string()),
+        }];
 
-        // 验证模型有分数
-        let qwen = presets.iter().find(|p| p.id == "Qwen3-ASR-1.7B");
-        assert!(qwen.is_some());
-        let qwen = qwen.unwrap();
-        assert!(qwen.accuracy_score.is_some());
-        assert!(qwen.speed_score.is_some());
+        catalog_db::upsert_all_at(&path, &items).expect("upsert should succeed");
+        let loaded = catalog_db::load_all_at(&path);
+        assert_eq!(loaded.len(), 1, "应读回 1 个模型");
+        let m = &loaded[0];
+        assert_eq!(m.id, "Whisper base");
+        assert_eq!(m.logo.as_deref(), Some("openai.png"));
+        assert_eq!(m.scene_tag.as_deref(), Some("streaming"));
+        let vs = m.variants.as_ref().expect("variants should be loaded");
+        assert_eq!(vs.len(), 2, "Whisper base 应有 2 个量化版本");
+        assert_eq!(vs[0].quantization, "fp16 原始");
+        assert_eq!(vs[1].quantization, "q8_0");
+        assert_eq!(vs[1].size_bytes, 85773517);
+        assert!(vs[1].is_recommended, "q8_0 应为推荐版本");
+
+        std::fs::remove_file(&path).ok();
     }
 
     #[test]
-    fn all_models_have_required_fields() {
-        for model in CATALOG.iter() {
-            assert!(!model.id.is_empty(), "model should have id");
-            assert!(!model.name.is_empty(), "model should have name");
-            assert!(!model.languages.is_empty(), "model should have languages");
-        }
+    fn db_upsert_replaces_old_rows() {
+        // 二次全量写入应替换旧数据（不残留）
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static COUNTER: AtomicU32 = AtomicU32::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "goodsay_catalog_up_{}.db",
+            COUNTER.fetch_add(1, Ordering::SeqCst)
+        ));
+
+        let first = vec![RemoteModelItem {
+            id: "old-model".to_string(),
+            name: "Old".to_string(),
+            description: None,
+            source: None,
+            download_url: Some("https://example.com/old.bin".to_string()),
+            download_urls: None,
+            file_size: None,
+            quantization: None,
+            scene_tag: None,
+            streaming: None,
+            languages: Vec::new(),
+            accuracy_score: None,
+            speed_score: None,
+            variants: None,
+            logo: None,
+        }];
+        catalog_db::upsert_all_at(&path, &first).unwrap();
+
+        let second = vec![RemoteModelItem {
+            id: "new-model".to_string(),
+            name: "New".to_string(),
+            description: None,
+            source: None,
+            download_url: Some("https://example.com/new.bin".to_string()),
+            download_urls: None,
+            file_size: None,
+            quantization: None,
+            scene_tag: None,
+            streaming: None,
+            languages: Vec::new(),
+            accuracy_score: None,
+            speed_score: None,
+            variants: None,
+            logo: None,
+        }];
+        catalog_db::upsert_all_at(&path, &second).unwrap();
+
+        let loaded = catalog_db::load_all_at(&path);
+        assert_eq!(loaded.len(), 1, "全量替换后不应残留旧模型");
+        assert_eq!(loaded[0].id, "new-model");
+
+        std::fs::remove_file(&path).ok();
     }
 }

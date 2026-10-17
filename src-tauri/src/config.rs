@@ -592,7 +592,7 @@ fn default_meeting_scene() -> String {
     "meeting".to_string()
 }
 
-/// 默认会议流式 ASR 模型 ID（对应 catalog.json 中 capabilities.streaming=true 的模型）
+/// 默认会议流式 ASR 模型 ID（对应服务端下发清单中 sceneTag=streaming 的模型）
 fn default_meeting_asr_model_id() -> String {
     "nemotron-3.5-asr-streaming-0.6b".to_string()
 }

@@ -2,7 +2,8 @@ import { useEffect, useCallback, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useBrandConfig } from '../hooks/useBrand';
-import { fetchAboutConfig, readAboutCache, DEFAULT_ABOUT_CONFIG, type AboutConfig } from '../services/about';
+import { fetchAboutConfig, type AboutConfig } from '../services/about';
+import { loadConfig } from '../services/configStore';
 import { getCurrentVersion } from '../services/updater';
 
 interface AboutModalProps {
@@ -18,11 +19,13 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
   const [about, setAbout] = useState<AboutConfig | null>(null);
   const [version, setVersion] = useState('');
 
-  // 打开弹窗时：先同步读本地缓存作首屏（无缓存保持 null），再异步拉取远程配置覆盖
+  // 打开弹窗时：先从数据库读最后一次下发数据作首屏（无数据保持 null），再异步拉取远程配置覆盖
   useEffect(() => {
     if (!isOpen) return;
     let alive = true;
-    setAbout(readAboutCache());
+    loadConfig<AboutConfig>('about').then((cfg) => {
+      if (alive && cfg) setAbout(cfg);
+    });
     fetchAboutConfig().then((cfg) => {
       if (alive && cfg) setAbout(cfg);
     });
@@ -65,7 +68,7 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
   // Copy email to clipboard
   const copyEmail = useCallback(async () => {
     try {
-      await navigator.clipboard.writeText(about?.email ?? 'liu5xin@139.com');
+      await navigator.clipboard.writeText(about?.email ?? '');
     } catch (err) {
       console.error('Failed to copy email:', err);
     }
@@ -134,10 +137,10 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
           <div>
             <p className="text-xs text-brand/60 mb-2">{t('about.project')}</p>
             <p className="text-sm font-semibold text-gray-800">
-              {about ? about.appName : DEFAULT_ABOUT_CONFIG.appName}
+              {about?.appName ?? ''}
             </p>
             <p className="text-sm text-brand/80 mt-1">
-              {about ? about.description : DEFAULT_ABOUT_CONFIG.description}
+              {about?.description ?? ''}
             </p>
           </div>
 
@@ -173,7 +176,7 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
           <div>
             <p className="text-xs text-brand/60 mb-2">{t('about.acknowledgments')}</p>
             <div className="flex flex-wrap gap-2">
-              {(about ? about.acknowledgements : DEFAULT_ABOUT_CONFIG.acknowledgements).map((ack, i) => (
+              {(about?.acknowledgements ?? []).map((ack, i) => (
                 <span
                   key={ack}
                   className={
@@ -186,7 +189,7 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
                 </span>
               ))}
             </div>
-            <p className="text-xs text-brand/60 mt-2">{about ? about.attribution : DEFAULT_ABOUT_CONFIG.attribution}</p>
+            <p className="text-xs text-brand/60 mt-2">{about?.attribution ?? ''}</p>
           </div>
         </div>
 
@@ -194,7 +197,7 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
         <div className="px-6 py-3 bg-white/60 backdrop-blur-xl border-t border-gray-100">
           <div className="flex items-center justify-center gap-2">
             <p className="text-xs text-brand/60">
-              &copy; {new Date().getFullYear()} {about ? about.copyright : '妙话·GoodSay'}
+              &copy; {new Date().getFullYear()} {about?.copyright ?? ''}
             </p>
             {displayVersion && displayVersion !== 'unknown' && (
               <span className="text-xs text-brand/40">· v{displayVersion}</span>

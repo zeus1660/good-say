@@ -290,6 +290,23 @@ impl CatalogModel {
     }
 }
 
+// ===== 通用 KV 配置（config_kv 表，供前端 about/brand/announcement 落库） =====
+
+/// 保存服务端下发的配置条目（key 如 about/brand/announcement，value 为 JSON 原样字符串）
+pub fn save_app_config(entries: Vec<(String, String)>) -> Result<(), String> {
+    catalog_db::save_config(&entries)
+}
+
+/// 读取全部配置条目（无数据返回空列表）
+pub fn load_app_config() -> Vec<(String, String)> {
+    catalog_db::load_config()
+}
+
+/// 清空配置条目（keys 为空则清空整表）
+pub fn clear_app_config(keys: Vec<String>) -> Result<(), String> {
+    catalog_db::clear_config(&keys)
+}
+
 /// 模型清单内存覆盖层（服务端下发/本地数据库加载后写入）
 static REMOTE_OVERLAY: Lazy<Mutex<Option<Vec<CatalogModel>>>> =
     Lazy::new(|| Mutex::new(None));

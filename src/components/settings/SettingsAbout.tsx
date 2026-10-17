@@ -2,16 +2,15 @@ import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import UpdateDialog from '../UpdateDialog';
 import { checkForUpdates, getCurrentVersion } from '../../services/updater';
-import { fetchAboutConfig, readAboutCache, type AboutConfig } from '../../services/about';
+import { fetchAboutConfig, type AboutConfig } from '../../services/about';
+import { loadConfig } from '../../services/configStore';
 import type { RemoteVersionInfo } from '../../types/updater';
-
-const APP_NAME = '妙话·GoodSay';
 
 // Logo Component
 const LogoIcon = ({ className = 'w-7 h-7' }: { className?: string }) => (
   <img
     src="/logo.png"
-    alt="妙话·GoodSay"
+    alt="logo"
     className={className}
     style={{ imageRendering: 'auto' }}
   />
@@ -31,10 +30,10 @@ export default function SettingsAbout({ onUpdateAvailable, initialAbout }: Setti
   const [showUpdateDialog, setShowUpdateDialog] = useState(false);
   const [updateVersionInfo, setUpdateVersionInfo] = useState<RemoteVersionInfo | null>(null);
   const [currentVersion, setCurrentVersion] = useState<string>('');
-  // 服务端下发的关于配置（未启用/失败时回退本地缓存；缓存也没有时为 null 走本地默认）
-  // 首屏优先 initialAbout 启动快照，其次本地缓存，避免打开瞬间闪硬编码默认值
+  // 服务端下发的关于配置（未启用/失败时回退数据库里最后一次下发数据；没有则为 null 走空占位）
+  // 首屏优先 initialAbout 启动快照，其次等待 DB 读取，避免打开瞬间闪硬编码默认值
   const [about, setAbout] = useState<AboutConfig | null>(() =>
-    initialAbout !== undefined ? initialAbout : readAboutCache(),
+    initialAbout !== undefined ? initialAbout : null,
   );
 
   // Fetch current version on mount
@@ -47,10 +46,12 @@ export default function SettingsAbout({ onUpdateAvailable, initialAbout }: Setti
       });
   }, []);
 
-  // Fetch server about config on mount（每次进入设置-关于页都重拉最新；
-  // initialAbout 启动快照仅作首屏占位，拉取成功才覆盖）
+  // 先从数据库读最后一次下发数据作首屏，再异步拉取远程配置覆盖
   useEffect(() => {
     let mounted = true;
+    loadConfig<AboutConfig>('about').then((cfg) => {
+      if (mounted && cfg) setAbout(cfg);
+    });
     fetchAboutConfig().then((cfg) => {
       if (mounted && cfg) setAbout(cfg);
     });
@@ -85,7 +86,7 @@ export default function SettingsAbout({ onUpdateAvailable, initialAbout }: Setti
     }
   };
 
-  const appName = about?.appName || APP_NAME;
+  const appName = about?.appName || '';
   // 版本号：服务端下发优先，为空回退本地版本号
   const displayVersion = about?.appVersion?.trim() || currentVersion || '...';
   // 检查更新链接：服务端配置了 updateUrl 时按钮改为跳转链接，否则保留本地检查更新
@@ -104,23 +105,14 @@ export default function SettingsAbout({ onUpdateAvailable, initialAbout }: Setti
 
       {/* Product description */}
       <div className="mb-8 p-4 rounded-xl bg-white/60 backdrop-blur-xl border border-gray-100">
-        {about ? (
+        {about?.detailDescription ? (
           <p className="text-sm text-gray-600 leading-relaxed">{about.detailDescription}</p>
-        ) : (
-          <>
-            <p className="text-sm text-gray-600 leading-relaxed">
-              <strong className="text-gray-800">妙话·GoodSay</strong> 是一款免费、开源、本地优先的 AI 语音输入助手，完全运行在你的设备上。
-            </p>
-            <p className="text-sm text-gray-600 leading-relaxed mt-3">
-              它将语音在本地转换为文字，并通过 AI 进行润色、翻译、整理和结构化处理，让你在任何应用中用说话代替键盘输入。
-            </p>
-          </>
-        )}
+        ) : null}
         <p className="text-xs text-gray-500 mt-3 flex items-center gap-1.5">
           <svg className="w-3.5 h-3.5 text-brand/60" fill="currentColor" viewBox="0 0 20 20">
             <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
           </svg>
-          {about ? about.privacyNote : '无需上传音频，不依赖云端服务，保护你的隐私。'}
+          {about?.privacyNote ?? ''}
         </p>
       </div>
 

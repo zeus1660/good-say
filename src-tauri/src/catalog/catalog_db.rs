@@ -44,6 +44,11 @@ fn init_schema(conn: &Connection) -> Result<(), String> {
             size_bytes     INTEGER NOT NULL DEFAULT 0,
             is_recommended INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (model_id, filename)
+        );
+        -- 通用 KV 配置表：关于/品牌/公告等服务端下发配置原样落库（key 如 about/brand/announcement）
+        CREATE TABLE IF NOT EXISTS config_kv (
+            key   TEXT PRIMARY KEY,
+            value TEXT NOT NULL
         );",
     )
     .map_err(|e| format!("Failed to init catalog db schema: {}", e))
@@ -106,6 +111,85 @@ pub(super) fn upsert_all_at(
 
     tx.commit().map_err(|e| format!("tx commit failed: {}", e))?;
     info!("[Catalog] Upserted {} models into local db", items.len());
+    Ok(())
+}
+
+// ===== 通用 KV 配置（config_kv 表）=====
+// 关于/品牌/公告等服务端下发配置：只保留服务端最后一次下发数据，不再有内置硬编码默认值。
+// key 约定：about / brand / announcement；value 为服务端下发 JSON 原样字符串。
+
+/// 全量写入配置条目（INSERT OR REPLACE）
+pub fn save_config(entries: &[(String, String)]) -> Result<(), String> {
+    let mut conn = open_conn()?;
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("tx begin failed: {}", e))?;
+    for (key, value) in entries {
+        tx.execute(
+            "INSERT OR REPLACE INTO config_kv (key, value) VALUES (?1, ?2)",
+            params![key, value],
+        )
+        .map_err(|e| format!("save config_kv {} failed: {}", key, e))?;
+    }
+    tx.commit().map_err(|e| format!("tx commit failed: {}", e))?;
+    Ok(())
+}
+
+/// 读取全部配置条目（无数据返回空列表；数据库异常也返回空列表并告警）
+pub fn load_config() -> Vec<(String, String)> {
+    let conn = match open_conn() {
+        Ok(c) => c,
+        Err(e) => {
+            warn!("[Catalog] Failed to open config db: {}", e);
+            return Vec::new();
+        }
+    };
+    let mut stmt = match conn.prepare("SELECT key, value FROM config_kv ORDER BY key") {
+        Ok(s) => s,
+        Err(e) => {
+            warn!("[Catalog] Failed to prepare config select: {}", e);
+            return Vec::new();
+        }
+    };
+    let rows = match stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?))) {
+        Ok(r) => r,
+        Err(e) => {
+            warn!("[Catalog] Failed to query config_kv: {}", e);
+            return Vec::new();
+        }
+    };
+    let mut out = Vec::new();
+    for row in rows.flatten() {
+        out.push(row);
+    }
+    out
+}
+
+/// 按 key 读取单条配置（未命中返回 None）
+pub fn load_config_key(key: &str) -> Option<String> {
+    let conn = open_conn().ok()?;
+    let mut stmt = conn
+        .prepare("SELECT value FROM config_kv WHERE key = ?1")
+        .ok()?;
+    stmt.query_row(params![key], |row| row.get(0)).ok()
+}
+
+/// 删除指定 key 的配置（keys 为空则清空整表）
+pub fn clear_config(keys: &[String]) -> Result<(), String> {
+    let mut conn = open_conn()?;
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("tx begin failed: {}", e))?;
+    if keys.is_empty() {
+        tx.execute("DELETE FROM config_kv", [])
+            .map_err(|e| format!("clear config_kv failed: {}", e))?;
+    } else {
+        for key in keys {
+            tx.execute("DELETE FROM config_kv WHERE key = ?1", params![key])
+                .map_err(|e| format!("clear config_kv {} failed: {}", key, e))?;
+        }
+    }
+    tx.commit().map_err(|e| format!("tx commit failed: {}", e))?;
     Ok(())
 }
 

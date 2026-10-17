@@ -168,6 +168,11 @@ pub struct ModelPreset {
     /// value: model file path
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub quant_paths: HashMap<String, String>,
+
+    /// Brand logo: full URL or builtin icon filename (e.g. qwen.png / nvidia.svg)
+    /// 服务端下发 logo，前端优先使用；无则按 model id 前缀匹配内置图标
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
 }
 
 fn default_model_type_asr() -> ModelType {
@@ -214,6 +219,7 @@ impl ModelPreset {
             downloaded_quants: Vec::new(),
             active_quant: None,
             quant_paths: HashMap::new(),
+            logo: None,
         }
     }
 
@@ -257,6 +263,7 @@ impl ModelPreset {
             downloaded_quants: Vec::new(),
             active_quant: None,
             quant_paths: HashMap::new(),
+            logo: None,
         }
     }
 
@@ -302,6 +309,7 @@ impl ModelPreset {
             downloaded_quants: Vec::new(),
             active_quant: None,
             quant_paths: HashMap::new(),
+            logo: None,
         }
     }
 
@@ -340,6 +348,7 @@ impl ModelPreset {
             downloaded_quants: Vec::new(),
             active_quant: None,
             quant_paths: HashMap::new(),
+            logo: None,
         }
     }
 
@@ -378,6 +387,7 @@ impl ModelPreset {
             downloaded_quants: Vec::new(),
             active_quant: None,
             quant_paths: HashMap::new(),
+            logo: None,
         }
     }
 

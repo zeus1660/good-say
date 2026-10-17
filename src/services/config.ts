@@ -535,6 +535,8 @@ export interface ModelPreset {
   // Downloaded quantization versions
   downloadedQuants?: string[];  // All downloaded quant versions for this model
   activeQuant?: string;        // Currently active quant version
+  // Brand logo (from server /api/models/ or builtin catalog)
+  logo?: string;               // Full URL or builtin icon filename (e.g. qwen.png / nvidia.svg)
 }
 
 /**

@@ -246,8 +246,8 @@
     "recommended": "Recommended",
     "quantVersions": "Quantization versions",
     "currentUse": "Current",
-  "select": "Use",
-  "default": "Default",
+    "select": "Use",
+    "default": "Default",
     "downloadedCount": "Downloaded",
     "source": "Source",
     "totalSize": "Total",
@@ -287,7 +287,10 @@
     "willDownload": "Will download",
     "precision": "Precision",
     "size": "Size",
-    "memoryInsufficient": "Insufficient Memory"
+    "memoryInsufficient": "Insufficient Memory",
+    "searchPlaceholder": "Search model name or ID",
+    "searchEmpty": "No matching models found",
+    "searchClear": "Clear search"
   },
   "home": {
     "title": "Scene Configuration",

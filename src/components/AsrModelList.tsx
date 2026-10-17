@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Model, BackendType } from '../types';
-import type { AsrModelWithStatus, QuantVariant } from '../services/config';
+import type { AsrModelWithStatus, QuantVariant, ModelPreset } from '../services/config';
 import type { DownloadProgress } from '../services/downloader';
 import { QUANT_LABELS } from '../services/config';
 import { sortAsrModels } from './AsrModelSelectModal';
@@ -72,9 +72,16 @@ const ASR_MODEL_LOGO_MAP: Record<string, string> = {
   'cohere': 'cohere-logo.svg',
 };
 
-// Get ASR model logo path based on model id
-const getAsrModelLogo = (modelId: string): string => {
-  const lowerModelId = modelId.toLowerCase();
+// Get ASR model logo path based on model preset
+// 优先使用服务端下发的品牌 logo（完整 URL 或内置图标文件名），无则按 model id 前缀匹配内置图标
+const getAsrModelLogo = (preset: ModelPreset): string => {
+  if (preset.logo) {
+    if (/^https?:\/\//i.test(preset.logo)) {
+      return preset.logo;
+    }
+    return `/icons/${preset.logo}`;
+  }
+  const lowerModelId = (preset.id || '').toLowerCase();
   for (const [prefix, logoFile] of Object.entries(ASR_MODEL_LOGO_MAP)) {
     if (lowerModelId.startsWith(prefix.toLowerCase())) {
       return `/icons/${logoFile}`;
@@ -241,6 +248,9 @@ export default function AsrModelList({
   // State for expanded quant panel - only one at a time
   const [expandedModelId, setExpandedModelId] = useState<string | null>(null);
 
+  // State for search/filter query (matches model name or model ID)
+  const [searchQuery, setSearchQuery] = useState('');
+
   // Toggle quant panel expansion
   const toggleExpand = (modelId: string) => {
     setExpandedModelId(prev => prev === modelId ? null : modelId);
@@ -258,6 +268,16 @@ export default function AsrModelList({
 
   // Sort models: downloaded first, recommended first, then alphabetically
   const sortedModels = sortAsrModels(models, currentLanguage);
+
+  // Filter models by search query: match model name or model ID (case-insensitive)
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredModels = normalizedQuery
+    ? sortedModels.filter((model) => {
+        const name = (model.preset.name || '').toLowerCase();
+        const id = (model.preset.id || '').toLowerCase();
+        return name.includes(normalizedQuery) || id.includes(normalizedQuery);
+      })
+    : sortedModels;
 
   // Check if a model is the currently selected one
   const isModelSelected = (model: AsrModelWithStatus): boolean => {
@@ -389,8 +409,46 @@ export default function AsrModelList({
   const isAccordion = layout === 'accordion';
 
   return (
-    <div className={containerClass}>
-      {sortedModels.map((model) => {
+    <div className="w-full">
+      {/* Search / filter bar: match by model name or model ID */}
+      {models.length > 0 && (
+        <div className="relative mb-2.5">
+          <svg
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-brand/40"
+            fill="none" stroke="currentColor" viewBox="0 0 24 24"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z" />
+          </svg>
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={t('models.searchPlaceholder')}
+            className="w-full pl-8 pr-8 py-1.5 text-xs rounded-lg border border-brand-line/60 bg-white/70 backdrop-blur-xl focus:outline-none focus:border-brand-mint/60 focus:bg-white/90 transition-colors"
+          />
+          {searchQuery && (
+            <button
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 flex items-center justify-center text-brand/40 hover:text-brand/70"
+              aria-label={t('models.searchClear')}
+            >
+              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Empty state: no model matches the current search query */}
+      {models.length > 0 && filteredModels.length === 0 && (
+        <div className="py-8 text-center text-xs text-gray-400">
+          {t('models.searchEmpty')}
+        </div>
+      )}
+
+      <div className={containerClass}>
+      {filteredModels.map((model) => {
         const quantVariants = model.quantVariants || [];
         const downloadedQuants = model.downloadedQuants || model.preset.downloadedQuants || [];
         const hasMultipleQuantVariants = quantVariants.length > 1;
@@ -407,7 +465,7 @@ export default function AsrModelList({
 
         const isExpanded = expandedModelId === model.preset.id;
         const showRecommendation = shouldShowRecommendation(model.preset.id);
-        const logoPath = getAsrModelLogo(model.preset.id);
+        const logoPath = getAsrModelLogo(model.preset);
 
         // Check if this model is selected
         const isSelected = isModelSelected(model);
@@ -938,6 +996,7 @@ export default function AsrModelList({
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

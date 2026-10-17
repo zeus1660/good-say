@@ -5,7 +5,8 @@ pub mod hf_cache;
 pub mod quant;
 
 pub use quant::{
-    extract_quant_from_filename, extract_quant_suffix, is_valid_quant, quant_priority,
+    extract_quant_from_filename, extract_quant_suffix, is_valid_quant, normalize_quant,
+    quant_priority, sanitize_quant_label,
 };
 
 /// Extract base model ID by removing quantization suffix.
@@ -43,7 +44,12 @@ pub fn get_base_model_id(model_id: &str) -> String {
         match next_sep {
             Some(sep_pos) => {
                 let potential_quant = &name_lower[sep_pos + 1..];
-                if is_valid_quant(potential_quant) {
+                // 容忍中文标签（如 "fp16 原始"），仅校验空白前的量化 token
+                let quant_token = potential_quant
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or(potential_quant);
+                if is_valid_quant(quant_token) {
                     return name[..sep_pos].to_lowercase();
                 }
                 pos = sep_pos;
@@ -73,6 +79,7 @@ mod tests {
         assert_eq!(get_base_model_id("sensevoice-small-q8_0.gguf"), "sensevoice-small");
         assert_eq!(get_base_model_id("model-q4_0.bin"), "model");
         assert_eq!(get_base_model_id("cohere-transcribe-03-2026-BF16.gguf"), "cohere-transcribe-03-2026");
+        assert_eq!(get_base_model_id("whisper base-fp16 原始.gguf"), "whisper base"); // 容忍中文标签
 
         // No quantization suffix (or unknown suffix)
         assert_eq!(get_base_model_id("sensevoice-small"), "sensevoice-small");

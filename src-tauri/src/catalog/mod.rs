@@ -8,6 +8,7 @@
 
 use crate::backends::BackendType;
 use crate::presets::{DownloadSourceInfo, ModelPreset, SourceLink};
+use crate::utils::normalize_quant;
 use log::{info, warn};
 use once_cell::sync::Lazy;
 use serde::Deserialize;
@@ -84,6 +85,26 @@ pub struct QuantVariant {
     pub is_recommended: bool,
 }
 
+/// 拼接变体下载 URL：
+/// - base 以 `/` 结尾 → 视为目录，直接拼 filename
+/// - base 无尾斜杠且最后一段含扩展名 → 视为已含文件名的完整 URL，取目录部分再拼 filename
+/// - base 无尾斜杠且最后一段无扩展名 → 视为无尾斜杠目录，直接拼 filename
+fn join_download_url(base: &str, filename: &str) -> String {
+    if base.ends_with('/') {
+        format!("{}{}", base, filename)
+    } else {
+        let last_seg = base.rsplit('/').next().unwrap_or("");
+        if last_seg.contains('.') {
+            match base.rfind('/') {
+                Some(idx) => format!("{}/{}", &base[..idx], filename),
+                None => filename.to_string(),
+            }
+        } else {
+            format!("{}/{}", base, filename)
+        }
+    }
+}
+
 impl CatalogModel {
     /// Get all quantization variants for this model
     /// Returns a list of (quant, filename, size_bytes) tuples
@@ -93,11 +114,20 @@ impl CatalogModel {
             .map(|files| {
                 files
                     .iter()
-                    .map(|f| QuantVariant {
-                        quant: f.quant.clone(),
-                        filename: f.filename.clone(),
-                        size_bytes: f.size_bytes,
-                        is_recommended: self.default_quant.as_ref() == Some(&f.quant),
+                    .map(|f| {
+                        // 规范化量化名：剥离中文标签并统一大写（"fp16 原始" -> "F16"），
+                        // 与磁盘扫描提取结果一致，避免已下载判定与下载文件名不一致
+                        let quant = normalize_quant(&f.quant);
+                        QuantVariant {
+                            quant: quant.clone(),
+                            filename: f.filename.clone(),
+                            size_bytes: f.size_bytes,
+                            is_recommended: self
+                                .default_quant
+                                .as_ref()
+                                .map(|q| normalize_quant(q))
+                                == Some(quant.clone()),
+                        }
                     })
                     .collect()
             })
@@ -128,10 +158,11 @@ impl CatalogModel {
 
         // Handle GGUF models with multiple quantization variants
         if let Some(files) = &self.files {
-            // Determine default quantization (Q5_K_M if not specified)
+            // Determine default quantization (Q5_K_M if not specified or empty)
             let default_quant = self
                 .default_quant
                 .as_ref()
+                .filter(|q| !q.trim().is_empty())
                 .unwrap_or(&"Q5_K_M".to_string())
                 .clone();
 
@@ -147,11 +178,7 @@ impl CatalogModel {
                         urls.iter()
                             .map(|u| DownloadSourceInfo {
                                 name: u.name.clone(),
-                                url: format!(
-                                    "{}/{}",
-                                    u.url.trim_end_matches('/'),
-                                    f.filename
-                                ),
+                                url: join_download_url(&u.url, &f.filename),
                                 is_china_accessible: u.is_china_accessible,
                                 priority: u.priority,
                             })
@@ -190,11 +217,7 @@ impl CatalogModel {
                         urls.iter()
                             .map(|u| DownloadSourceInfo {
                                 name: u.name.clone(),
-                                url: format!(
-                                    "{}/{}",
-                                    u.url.trim_end_matches('/'),
-                                    f.filename
-                                ),
+                                url: join_download_url(&u.url, &f.filename),
                                 is_china_accessible: u.is_china_accessible,
                                 priority: u.priority,
                             })
@@ -441,46 +464,53 @@ fn remote_to_catalog_model(item: RemoteModelItem) -> CatalogModel {
         .filter(|vs| !vs.is_empty())
         .map(|vs| {
             vs.iter()
-                .filter(|v| !v.filename.trim().is_empty())
+                .filter(|v| !v.filename.trim().is_empty() && !v.quantization.trim().is_empty())
                 .map(|v| CatalogFile {
                     filename: v.filename.clone(),
-                    quant: v.quantization.clone(),
+                    // 写入 DB 前规范化量化名（剥离中文标签、统一大写）
+                    quant: normalize_quant(&v.quantization),
                     size_bytes: v.size_bytes,
                 })
                 .collect::<Vec<_>>()
         })
         .filter(|files| !files.is_empty())
         .or_else(|| {
-            item.quantization.as_ref().map(|quant| {
-                let filename = item
-                    .download_url
-                    .as_ref()
-                    .and_then(|u| u.rsplit('/').next().filter(|s| !s.is_empty()))
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(|| {
-                        format!("{}-{}.gguf", item.id.to_lowercase(), quant.to_lowercase())
-                    });
-                vec![CatalogFile {
-                    filename: filename.to_string(),
-                    quant: quant.clone(),
-                    size_bytes: item
-                        .file_size
-                        .as_deref()
-                        .and_then(parse_size_to_bytes)
-                        .unwrap_or(0),
-                }]
-            })
+            item.quantization
+                .as_ref()
+                .filter(|q| !q.trim().is_empty())
+                .map(|quant| {
+                    let quant = normalize_quant(quant);
+                    let filename = item
+                        .download_url
+                        .as_ref()
+                        .and_then(|u| u.rsplit('/').next().filter(|s| !s.is_empty()))
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| {
+                            format!("{}-{}.gguf", item.id.to_lowercase(), quant.to_lowercase())
+                        });
+                    vec![CatalogFile {
+                        filename: filename.to_string(),
+                        quant,
+                        size_bytes: item
+                            .file_size
+                            .as_deref()
+                            .and_then(parse_size_to_bytes)
+                            .unwrap_or(0),
+                    }]
+                })
         });
 
-    // 推荐量化：优先服务端 quantization，其次 variants 中 is_recommended
+    // 推荐量化：优先服务端 quantization（空串视为缺失），其次 variants 中 is_recommended
     let default_quant = item
         .quantization
         .clone()
+        .filter(|q| !q.trim().is_empty())
+        .map(|q| normalize_quant(&q))
         .or_else(|| {
             item.variants
                 .as_ref()
                 .and_then(|vs| vs.iter().find(|v| v.is_recommended))
-                .map(|v| v.quantization.clone())
+                .map(|v| normalize_quant(&v.quantization))
         });
 
     CatalogModel {
@@ -746,6 +776,84 @@ mod tests {
         assert_eq!(files[1].quant, "Q8_0");
         // isRecommended 生效：default_quant 优先推荐版本
         assert_eq!(m.default_quant.as_deref(), Some("Q8_0"));
+    }
+
+    #[test]
+    fn join_download_url_handles_full_file_and_dir() {
+        // 场景1：base 已含文件名（服务端 downloadUrl 直接给文件），应取目录部分再拼变体名
+        let base = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin";
+        assert_eq!(
+            join_download_url(base, "ggml-base-q8_0.bin"),
+            "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q8_0.bin"
+        );
+        // 场景2：base 为目录（尾斜杠），直接拼接
+        let dir_base = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/";
+        assert_eq!(
+            join_download_url(dir_base, "ggml-base-q8_0.bin"),
+            "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q8_0.bin"
+        );
+        // 场景3：base 为无尾斜杠目录
+        let dir_base2 = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
+        assert_eq!(
+            join_download_url(dir_base2, "ggml-base-q8_0.bin"),
+            "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q8_0.bin"
+        );
+    }
+
+    #[test]
+    fn whisper_base_empty_quant_falls_back_to_recommended_variant() {
+        // Whisper base 场景：quantization 为空串，variants 提供 fp16/q8_0，isRecommended 指向 q8_0
+        let remote = vec![RemoteModelItem {
+            id: "whisper-base".to_string(),
+            name: "Whisper base".to_string(),
+            description: None,
+            source: Some("HuggingFace".to_string()),
+            download_url: Some("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin".to_string()),
+            download_urls: None,
+            file_size: Some("142MB".to_string()),
+            quantization: Some("".to_string()),
+            scene_tag: Some("streaming".to_string()),
+            streaming: None,
+            languages: Vec::new(),
+            accuracy_score: None,
+            speed_score: None,
+            variants: Some(vec![
+                RemoteQuantVariant {
+                    quantization: "fp16".to_string(),
+                    filename: "ggml-base-fp16.bin".to_string(),
+                    size_bytes: 148502584,
+                    is_recommended: false,
+                },
+                RemoteQuantVariant {
+                    quantization: "q8_0".to_string(),
+                    filename: "ggml-base-q8_0.bin".to_string(),
+                    size_bytes: 74251296,
+                    is_recommended: true,
+                },
+            ]),
+            logo: None,
+        }];
+        let merged = remote_items_to_catalog(remote);
+        let m = merged
+            .iter()
+            .find(|m| m.id == "whisper-base")
+            .expect("whisper base should be mapped");
+        // 空 quantization 不污染 default_quant，回退到 isRecommended 的 q8_0（规范化后大写 Q8_0）
+        assert_eq!(m.default_quant.as_deref(), Some("Q8_0"));
+        // to_preset 生成的下载 URL 不再出现双重文件名
+        let preset = m.to_preset();
+        let urls = preset.download_urls.clone();
+        let q8_url = urls
+            .iter()
+            .find(|u| u.url.contains("q8_0"))
+            .map(|u| u.url.clone())
+            .expect("q8_0 url should exist");
+        assert!(
+            !q8_url.contains("ggml-base.bin/ggml-base-q8_0.bin"),
+            "不应出现双重文件名: {}",
+            q8_url
+        );
+        assert!(q8_url.ends_with("resolve/main/ggml-base-q8_0.bin"));
     }
 
     #[test]

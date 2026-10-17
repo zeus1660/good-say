@@ -165,11 +165,15 @@ export function getDefaultQuant(
     return { quant: '', isDownloaded: model.downloaded };
   }
 
+  // Helper: case-insensitive quant match (scan derives "Q8_0", catalog may carry "q8_0")
+  const hasDownloadedQuant = (quant: string) =>
+    downloadedQuants.some(q => q.toUpperCase() === quant.toUpperCase());
+
   // 1. Check for user's preferred quantization (if downloaded)
   const modelId = model.preset.id;
   const userPrefQuant = modelQuantPrefs?.[modelId];
   if (userPrefQuant) {
-    const isDownloaded = downloadedQuants.includes(userPrefQuant);
+    const isDownloaded = hasDownloadedQuant(userPrefQuant);
     if (isDownloaded) {
       return { quant: userPrefQuant, isDownloaded: true };
     }
@@ -178,13 +182,13 @@ export function getDefaultQuant(
   // 2. Check for recommended quantization
   const recommended = quantVariants.find(v => v.isRecommended);
   if (recommended) {
-    const isDownloaded = downloadedQuants.includes(recommended.quant);
+    const isDownloaded = hasDownloadedQuant(recommended.quant);
     return { quant: recommended.quant, isDownloaded };
   }
 
   // 3. Check for first downloaded quantization
   for (const downloadedQuant of downloadedQuants) {
-    const variant = quantVariants.find(v => v.quant === downloadedQuant);
+    const variant = quantVariants.find(v => v.quant.toUpperCase() === downloadedQuant.toUpperCase());
     if (variant) {
       return { quant: variant.quant, isDownloaded: true };
     }
@@ -634,7 +638,7 @@ export default function AsrModelList({
                   <div className="text-[11px] text-gray-500 mb-1">{t('models.quantVersions')}:</div>
                   <div className="space-y-1">
                     {quantVariants.map((variant: QuantVariant) => {
-                      const isDownloadedVariant = downloadedQuants.includes(variant.quant);
+                      const isDownloadedVariant = downloadedQuants.some(q => q.toUpperCase() === variant.quant.toUpperCase());
                       const isSelectedVariant = selectedQuant === variant.quant;
                       return (
                         <div
@@ -916,7 +920,7 @@ export default function AsrModelList({
                   <div className="text-[11px] text-gray-500 mb-1.5">{t('models.quantVersions')}:</div>
                   <div className="space-y-1">
                     {quantVariants.map((variant: QuantVariant) => {
-                      const isDownloadedVariant = downloadedQuants.includes(variant.quant);
+                      const isDownloadedVariant = downloadedQuants.some(q => q.toUpperCase() === variant.quant.toUpperCase());
                       const isSelectedVariant = selectedQuant === variant.quant;
 
                       return (

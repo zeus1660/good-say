@@ -4,6 +4,7 @@
 // 视觉沿用官网深绿品牌色（#164e38 / #1f6b4c / #10b981），中文文案，无 emoji。
 
 import { useState } from 'react';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import type { ActivationState } from '../services/activation';
 import { normalizeCode, normalizeEmail, activateOnline } from '../services/activation';
 
@@ -176,6 +177,15 @@ export default function ActivationPage({ deviceId, appName, onActivated, onTrial
               暂不激活，先试用
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => { openUrl('https://www.good-say.com/apply/').catch(() => {}); }}
+            className="w-full mt-4 py-3 rounded-xl bg-brand-mint-soft text-brand-deep font-medium text-sm hover:bg-brand-mint/70 active:scale-[0.98] transition-all duration-200"
+          >
+            <span className="block">还没有激活码？申请密钥</span>
+            <span className="block mt-0.5 text-xs font-normal opacity-75">内测期间在线申请，审核通过后发放至邮箱</span>
+          </button>
 
           <p className="mt-6 text-xs text-brand/60 text-center leading-relaxed">
             激活码由官方发放，请与申请人邮箱配套使用。

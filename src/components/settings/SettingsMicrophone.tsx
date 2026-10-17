@@ -4,6 +4,7 @@ import { getMicrophones, requestMicrophonePermission } from '../../services/audi
 import type { MicrophoneDevice, AppConfig } from '../../types';
 import { createLogger } from '../../services/log';
 import { useToast } from '../ui/Toast';
+import InputSourceSelector from './InputSourceSelector';
 
 // 创建日志记录器
 const log = createLogger('SettingsMic');
@@ -246,6 +247,9 @@ export default function SettingsMicrophone({ config, onSave }: SettingsMicrophon
       <p className="mt-4 text-xs text-brand/60">
         {t('microphone.tip')}
       </p>
+
+      {/* 多音频源：输入源三选一（会议/同传模式） */}
+      <InputSourceSelector />
     </div>
   );
 }

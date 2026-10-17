@@ -31,7 +31,7 @@ use windows::Win32::UI::HiDpi::{
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowTextW, SetWindowPos, ShowWindow, HWND_TOPMOST, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW};
 
-use audio::AudioCapture;
+use audio::{AudioCapture, InputSource, MixWeights};
 
 // Re-declare modules in binary crate
 mod activation;
@@ -85,6 +85,10 @@ struct AppState {
     clipboard_lock: Mutex<()>,
     // Streaming mode setting (persisted across AudioCapture lifecycle)
     streaming_mode: Mutex<bool>,
+    // 多音频源：当前输入源模式（mic / system / mixed）
+    input_source: Mutex<InputSource>,
+    // 多音频源：混音权重（系统声 / 麦克风）
+    mix_weights: Mutex<MixWeights>,
     // ESC cancel shortcut registered state (for canceling recording)
     esc_cancel_registered: Mutex<bool>,
     // 流式转录预览文字累积 (仅在预览窗口显示，停止时才输出)
@@ -1606,6 +1610,93 @@ async fn set_streaming_mode(app: AppHandle, enabled: bool) -> Result<(), String>
     Ok(())
 }
 
+/// 设置输入源模式（mic / system / mixed）
+#[tauri::command]
+async fn set_input_source(app: AppHandle, source: String) -> Result<(), String> {
+    info!("Setting input source: {}", source);
+    let state = app.state::<AppState>();
+
+    let input_source = InputSource::from_str(&source)
+        .ok_or_else(|| format!("未知输入源: {}（可选 mic / system / mixed）", source))?;
+
+    // 持久到 AppState
+    {
+        let mut guard = state.input_source.lock().map_err(|e| e.to_string())?;
+        *guard = input_source;
+    }
+
+    // 应用到现有 AudioCapture（若已打开）
+    let mut capture_guard = state.audio_capture.lock().map_err(|e| e.to_string())?;
+    if let Some(capture) = capture_guard.as_mut() {
+        capture
+            .set_input_source(input_source)
+            .map_err(|e| format!("Failed to set input source: {}", e))?;
+    }
+
+    Ok(())
+}
+
+/// 查询当前输入源模式
+#[tauri::command]
+async fn get_input_source(app: AppHandle) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    let guard = state.input_source.lock().map_err(|e| e.to_string())?;
+    Ok(guard.as_str().to_string())
+}
+
+/// 设置混音权重（系统声 / 麦克风），范围 0-1
+#[tauri::command]
+async fn set_mix_weights(app: AppHandle, system: f32, mic: f32) -> Result<(), String> {
+    info!("Setting mix weights: system={}, mic={}", system, mic);
+    let state = app.state::<AppState>();
+
+    let weights = MixWeights {
+        system: system.clamp(0.0, 1.0),
+        mic: mic.clamp(0.0, 1.0),
+    };
+    {
+        let mut guard = state.mix_weights.lock().map_err(|e| e.to_string())?;
+        *guard = weights;
+    }
+
+    let capture_guard = state.audio_capture.lock().map_err(|e| e.to_string())?;
+    if let Some(capture) = capture_guard.as_ref() {
+        capture
+            .set_mix_weights(weights.system, weights.mic)
+            .map_err(|e| format!("Failed to set mix weights: {}", e))?;
+    }
+
+    Ok(())
+}
+
+/// 系统声音采集权限状态
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SystemAudioPermissionState {
+    granted: bool,
+    supported: bool,
+}
+
+/// 查询系统声音采集权限状态（macOS 屏幕录制权限）
+#[tauri::command]
+async fn get_system_audio_permission_state() -> Result<SystemAudioPermissionState, String> {
+    #[cfg(target_os = "macos")]
+    {
+        use audio::has_screen_capture_permission;
+        Ok(SystemAudioPermissionState {
+            granted: has_screen_capture_permission(),
+            supported: true,
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(SystemAudioPermissionState {
+            granted: false,
+            supported: false,
+        })
+    }
+}
+
 /// Pre-initialize audio capture to reduce latency on first recording
 /// This loads the VAD model so that subsequent recordings can start faster
 /// Note: We do NOT open the microphone stream here, to avoid showing the
@@ -2225,6 +2316,8 @@ fn main() {
             shortcut_pending: Mutex::new(HashMap::new()),
             clipboard_lock: Mutex::new(()),
             streaming_mode: Mutex::new(true), // 分段转录默认值，实际值从配置读取
+            input_source: Mutex::new(InputSource::Mic), // 默认仅麦克风
+            mix_weights: Mutex::new(MixWeights::default()), // 默认系统0.7/麦克风0.3
             esc_cancel_registered: Mutex::new(false),
             preview_text: Mutex::new(String::new()),
             preview_window_visible: Mutex::new(false),
@@ -2327,6 +2420,11 @@ fn main() {
             report_fs::list_audio_files,
             set_streaming_mode,
             preinit_audio_capture,
+            // 多音频源：输入源切换与混音
+            set_input_source,
+            get_input_source,
+            set_mix_weights,
+            get_system_audio_permission_state,
             // ESC cancel shortcut commands
             register_esc_cancel,
             unregister_esc_cancel,

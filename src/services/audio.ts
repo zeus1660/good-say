@@ -520,6 +520,10 @@ export default {
   startVadRecording,
   stopVadRecording,
   setStreamingMode,
+  setInputSource,
+  getInputSource,
+  setMixWeights,
+  getSystemAudioPermissionState,
   preinitAudioCapture,
 };
 
@@ -568,6 +572,57 @@ export async function setStreamingMode(enabled: boolean): Promise<void> {
     await invoke('set_streaming_mode', { enabled });
   } catch (error) {
     log.error(`Failed to set streaming mode: ${error}`);
+  }
+}
+
+/** 输入源模式：mic / system / mixed */
+export type InputSourceMode = 'mic' | 'system' | 'mixed';
+
+/**
+ * 设置输入源模式（仅麦克风 / 仅系统声音 / 麦克风+系统声音混合）
+ */
+export async function setInputSource(source: InputSourceMode): Promise<void> {
+  try {
+    await invoke('set_input_source', { source });
+  } catch (error) {
+    log.error(`Failed to set input source: ${error}`);
+    throw error;
+  }
+}
+
+/**
+ * 查询当前输入源模式
+ */
+export async function getInputSource(): Promise<InputSourceMode> {
+  return invoke<InputSourceMode>('get_input_source');
+}
+
+/**
+ * 设置混音权重（系统声 / 麦克风），范围 0-1
+ */
+export async function setMixWeights(system: number, mic: number): Promise<void> {
+  try {
+    await invoke('set_mix_weights', { system, mic });
+  } catch (error) {
+    log.error(`Failed to set mix weights: ${error}`);
+  }
+}
+
+/** 系统声音采集权限状态 */
+export interface SystemAudioPermissionState {
+  granted: boolean;
+  supported: boolean;
+}
+
+/**
+ * 查询系统声音采集权限状态（macOS 屏幕录制权限）
+ */
+export async function getSystemAudioPermissionState(): Promise<SystemAudioPermissionState> {
+  try {
+    return await invoke<SystemAudioPermissionState>('get_system_audio_permission_state');
+  } catch (error) {
+    log.error(`Failed to get system audio permission state: ${error}`);
+    return { granted: false, supported: false };
   }
 }
 

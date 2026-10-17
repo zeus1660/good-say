@@ -20,6 +20,7 @@ import { subscribeToDownloadComplete } from '../services/downloader';
 import { useToast } from './ui/Toast';
 import MeetingMetaModal from './ui/MeetingMetaModal';
 import ConfirmModal from './ui/ConfirmModal';
+import InputSourceSelector from './settings/InputSourceSelector';
 import {
   MEETING_SCENES,
   QUICK_MODE_VALUE,
@@ -1062,6 +1063,8 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
             />
           </button>
           <span className="text-xs text-brand/70 ml-1.5">保存同传音频（默认关闭）</span>
+
+          <InputSourceSelector compact />
 
           <label className="text-xs text-brand/70 ml-3">ASR 模型</label>
           <div className="relative">

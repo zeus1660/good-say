@@ -8,11 +8,14 @@ use std::sync::{
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
+use super::input_source::{InputSource, MixWeights};
 use super::stream_router::{StreamCmd, StreamRouter};
 use super::streaming::{run_stream_worker, StreamingTextEvent};
 use super::{
     SensitivityLevel, SileroVad, SmoothedVad, VadFrame, VoiceActivityDetector, WHISPER_SAMPLE_RATE,
 };
+#[cfg(target_os = "macos")]
+use super::system_capture::{needs_system_capture, SystemCapture};
 use crate::backends::probe_gguf_capabilities;
 use std::path::PathBuf;
 
@@ -205,11 +208,14 @@ enum Cmd {
     Cancel,
     Shutdown,
     SetStreamingMode(bool),
+    SetInputSource(InputSource),
+    SetMixWeights(f32, f32), // (system, mic)
 }
 
 /// Audio chunk from the capture callback
 enum AudioChunk {
     Samples(Vec<f32>),
+    SystemSamples(Vec<f32>),
     EndOfStream,
 }
 
@@ -220,6 +226,13 @@ pub struct AudioCapture {
     worker_handle: Option<std::thread::JoinHandle<()>>,
     vad: Option<Arc<Mutex<Box<dyn VoiceActivityDetector>>>>,
     app_handle: AppHandle,
+    /// 当前输入源模式（会议同传用）
+    input_source: InputSource,
+    /// 混音权重（系统声 / 麦克风）
+    mix_weights: Mutex<MixWeights>,
+    /// 系统声音采集器（仅 macOS；保持 Option 以在非 mac 平台为空）
+    #[cfg(target_os = "macos")]
+    system_capture: Option<Mutex<Option<SystemCapture>>>,
 }
 
 impl AudioCapture {
@@ -255,6 +268,10 @@ impl AudioCapture {
             worker_handle: None,
             vad: Some(Arc::new(Mutex::new(Box::new(smoothed_vad)))),
             app_handle,
+            input_source: InputSource::Mic,
+            mix_weights: Mutex::new(MixWeights::default()),
+            #[cfg(target_os = "macos")]
+            system_capture: None,
         })
     }
 
@@ -272,22 +289,51 @@ impl AudioCapture {
         let (cmd_tx, cmd_rx) = mpsc::channel::<Cmd>();
         let (init_tx, init_rx) = mpsc::sync_channel::<Result<(), String>>(1);
 
-        let host = cpal::default_host();
-        let device = host
-            .default_input_device()
-            .ok_or_else(|| anyhow::anyhow!("No input device found"))?;
-        log::info!("[TIMING] [Capture] 获取默认音频设备 - elapsed: {}ms", start_time.elapsed().as_millis());
+        // 系统声音通道：无论当前输入源为何都预先创建，保证后续可动态切换
+        #[cfg(target_os = "macos")]
+        let (sys_tx, sys_rx) = mpsc::channel::<Vec<f32>>();
+        #[cfg(not(target_os = "macos"))]
+        let (_sys_tx, sys_rx) = mpsc::channel::<Vec<f32>>();
+        #[cfg(target_os = "macos")]
+        {
+            let sys_capture = SystemCapture::new(sys_tx);
+            self.system_capture = Some(Mutex::new(Some(sys_capture)));
+        }
+
+        // 仅系统声音模式不要求麦克风设备存在
+        let device = if self.input_source == InputSource::System {
+            None
+        } else {
+            let host = cpal::default_host();
+            let dev = host
+                .default_input_device()
+                .ok_or_else(|| anyhow::anyhow!("No input device found"))?;
+            log::info!(
+                "[TIMING] [Capture] 获取默认音频设备 - elapsed: {}ms",
+                start_time.elapsed().as_millis()
+            );
+            Some(dev)
+        };
 
         let thread_device = device.clone();
         let vad = self.vad.clone();
         let app_handle = self.app_handle.clone();
+        let input_source = self.input_source;
+        let mix_weights = *self.mix_weights.lock().unwrap();
 
         let worker = std::thread::spawn(move || {
             let stop_flag = Arc::new(AtomicBool::new(false));
             let stop_flag_for_stream = stop_flag.clone();
 
-            let init_result = (|| -> Result<(cpal::Stream, u32), String> {
-                let config = AudioCapture::get_preferred_config(&thread_device)
+            let init_result = (|| -> Result<(Option<cpal::Stream>, u32), String> {
+                if input_source == InputSource::System {
+                    // 仅系统声音模式：不打开麦克风，消费者直接用 16kHz 系统音频
+                    return Ok((None, WHISPER_SAMPLE_RATE as u32));
+                }
+                let mic_device = thread_device
+                    .as_ref()
+                    .ok_or_else(|| "No input device found".to_string())?;
+                let config = AudioCapture::get_preferred_config(mic_device)
                     .map_err(|e| format!("Failed to fetch preferred config: {e}"))?;
 
                 let sample_rate = config.sample_rate().0;
@@ -295,7 +341,7 @@ impl AudioCapture {
 
                 log::info!(
                     "Using device: {:?}\nSample rate: {} (device native, no WASAPI clock change)\nChannels: {}\nFormat: {:?}",
-                    thread_device.name(),
+                    mic_device.name(),
                     sample_rate,
                     channels,
                     config.sample_format()
@@ -303,7 +349,7 @@ impl AudioCapture {
 
                 let stream = match config.sample_format() {
                     cpal::SampleFormat::I16 => AudioCapture::build_stream::<i16>(
-                        &thread_device,
+                        mic_device,
                         &config,
                         sample_tx.clone(),
                         channels,
@@ -311,7 +357,7 @@ impl AudioCapture {
                     )
                     .map_err(|e| format!("Failed to build input stream: {e}"))?,
                     cpal::SampleFormat::I32 => AudioCapture::build_stream::<i32>(
-                        &thread_device,
+                        mic_device,
                         &config,
                         sample_tx.clone(),
                         channels,
@@ -319,7 +365,7 @@ impl AudioCapture {
                     )
                     .map_err(|e| format!("Failed to build input stream: {e}"))?,
                     cpal::SampleFormat::F32 => AudioCapture::build_stream::<f32>(
-                        &thread_device,
+                        mic_device,
                         &config,
                         sample_tx.clone(),
                         channels,
@@ -335,14 +381,26 @@ impl AudioCapture {
                     .play()
                     .map_err(|e| format!("Failed to start microphone stream: {e}"))?;
 
-                Ok((stream, sample_rate))
+                Ok((Some(stream), sample_rate))
             })();
 
             match init_result {
                 Ok((stream, sample_rate)) => {
                     let _ = init_tx.send(Ok(()));
-                    run_consumer(sample_rate, vad, sample_rx, cmd_rx, app_handle, stop_flag);
-                    drop(stream);
+                    run_consumer(
+                        sample_rate,
+                        vad,
+                        sample_rx,
+                        sys_rx,
+                        cmd_rx,
+                        app_handle,
+                        stop_flag,
+                        input_source,
+                        mix_weights,
+                    );
+                    if let Some(s) = stream {
+                        drop(s);
+                    }
                 }
                 Err(error_message) => {
                     log::error!("{error_message}");
@@ -353,7 +411,7 @@ impl AudioCapture {
 
         match init_rx.recv() {
             Ok(Ok(())) => {
-                self.device = Some(device);
+                self.device = device;
                 self.cmd_tx = Some(cmd_tx);
                 self.worker_handle = Some(worker);
                 log::info!("[TIMING] [Capture] AudioCapture::open() 完成 - elapsed: {}ms", start_time.elapsed().as_millis());
@@ -376,6 +434,10 @@ impl AudioCapture {
     pub fn start(&self, scene_id: &str) -> Result<()> {
         let start_time = std::time::Instant::now();
         log::info!("[TIMING] [Capture] AudioCapture::start() 入口 - at: {}ms (from start: 0ms)", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
+
+        // 根据当前输入源启停系统声音采集（mic 模式停、system/mixed 模式起）
+        self.apply_system_capture_for_source()
+            .map_err(|e| anyhow::anyhow!(e))?;
 
         if let Some(tx) = &self.cmd_tx {
             tx.send(Cmd::Start(scene_id.to_string()))?;
@@ -410,6 +472,75 @@ impl AudioCapture {
             let _ = h.join();
         }
         self.device = None;
+        // 停止系统声音采集
+        #[cfg(target_os = "macos")]
+        if let Some(sys_mutex) = self.system_capture.take() {
+            if let Ok(mut guard) = sys_mutex.lock() {
+                if let Some(sys) = guard.as_mut() {
+                    sys.stop();
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// 设置输入源模式（mic / system / mixed）
+    ///
+    /// 会同步更新 worker 内的输入源，并在录音中动态启停系统声音采集。
+    pub fn set_input_source(&mut self, source: InputSource) -> Result<()> {
+        self.input_source = source;
+        self.apply_system_capture_for_source()
+            .map_err(|e| anyhow::anyhow!(e))?;
+        if let Some(tx) = &self.cmd_tx {
+            let _ = tx.send(Cmd::SetInputSource(source));
+        }
+        Ok(())
+    }
+
+    /// 设置混音权重（系统声 / 麦克风），范围 0-1
+    pub fn set_mix_weights(&self, system: f32, mic: f32) -> Result<()> {
+        let weights = MixWeights {
+            system: system.clamp(0.0, 1.0),
+            mic: mic.clamp(0.0, 1.0),
+        };
+        if let Ok(mut w) = self.mix_weights.lock() {
+            *w = weights;
+        }
+        if let Some(tx) = &self.cmd_tx {
+            let _ = tx.send(Cmd::SetMixWeights(weights.system, weights.mic));
+        }
+        Ok(())
+    }
+
+    /// 查询当前输入源
+    pub fn input_source(&self) -> InputSource {
+        self.input_source
+    }
+
+    /// 根据当前输入源启停系统声音采集（幂等）
+    fn apply_system_capture_for_source(&self) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(sys_mutex) = &self.system_capture {
+                let mut guard = sys_mutex
+                    .lock()
+                    .map_err(|e| format!("Failed to lock system capture: {e}"))?;
+                let need = needs_system_capture(self.input_source);
+                match guard.as_mut() {
+                    Some(sys) if need => {
+                        if !sys.is_running() {
+                            sys.start()?;
+                        }
+                    }
+                    Some(sys) if !need => {
+                        if sys.is_running() {
+                            sys.stop();
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         Ok(())
     }
 
@@ -506,10 +637,19 @@ fn run_consumer(
     in_sample_rate: u32,
     vad: Option<Arc<Mutex<Box<dyn VoiceActivityDetector>>>>,
     sample_rx: mpsc::Receiver<AudioChunk>,
+    system_rx: mpsc::Receiver<Vec<f32>>,
     cmd_rx: mpsc::Receiver<Cmd>,
     app_handle: AppHandle,
     stop_flag: Arc<AtomicBool>,
+    input_source: InputSource,
+    mix_weights: MixWeights,
 ) {
+    // ===== 多音频源（输入源路由）状态 =====
+    let mut input_source = input_source;
+    let mut mix_weights = mix_weights;
+    /// 系统声音 16kHz 待混音缓冲（mixed 模式暂存；system 模式直通 resampler）
+    let mut system_pending: Vec<f32> = Vec::new();
+
     let mut frame_resampler = FrameResampler::new(
         in_sample_rate as usize,
         WHISPER_SAMPLE_RATE,
@@ -709,14 +849,35 @@ fn run_consumer(
     }
 
     loop {
-        let chunk = match sample_rx.recv_timeout(Duration::from_millis(MAX_RECV_TIMEOUT_MS)) {
-            Ok(c) => c,
+        // 先收集系统声音队列（mixed 模式进待混音缓冲；system 模式直通 resampler）
+        let mut pending_raw: Vec<Vec<f32>> = Vec::new();
+        while let Ok(sys) = system_rx.try_recv() {
+            if input_source == InputSource::System {
+                pending_raw.push(sys);
+            } else {
+                system_pending.extend_from_slice(&sys);
+            }
+        }
+
+        // 麦克风通道：仅 mic/mixed 模式有数据；system 模式短超时空转等待系统音频
+        let chunk = match sample_rx.recv_timeout(Duration::from_millis(if input_source
+            == InputSource::Mic
+        {
+            MAX_RECV_TIMEOUT_MS
+        } else {
+            200
+        })) {
+            Ok(c) => Some(c),
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                log::error!(
-                    "Audio stream timeout after {}ms - stream may be dead",
-                    MAX_RECV_TIMEOUT_MS
-                );
-                break;
+                if input_source == InputSource::Mic {
+                    log::error!(
+                        "Audio stream timeout after {}ms - stream may be dead",
+                        MAX_RECV_TIMEOUT_MS
+                    );
+                    break;
+                }
+                // 系统/混合模式：麦克风通道可无数据，继续等待
+                None
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 log::info!("Audio stream disconnected");
@@ -724,14 +885,43 @@ fn run_consumer(
             }
         };
 
-        let raw = match chunk {
-            AudioChunk::Samples(s) => s,
-            AudioChunk::EndOfStream => continue,
-        };
+        if let Some(c) = chunk {
+            match c {
+                AudioChunk::Samples(s) => pending_raw.push(s),
+                AudioChunk::SystemSamples(s) => {
+                    // 系统采集回调推来的 16k 数据（仅 system/mixed 模式存在）
+                    if input_source == InputSource::System {
+                        pending_raw.push(s);
+                    } else {
+                        system_pending.extend_from_slice(&s);
+                    }
+                }
+                AudioChunk::EndOfStream => {}
+            }
+        }
+
+        if pending_raw.is_empty() {
+            continue;
+        }
 
         // Process audio frames through VAD
-        frame_resampler.push(&raw, &mut |frame: &[f32]| {
-            log::debug!("[VAD] Frame generated: {} samples", frame.len());
+        for raw in pending_raw {
+            frame_resampler.push(&raw, &mut |frame: &[f32]| {
+                // 混合模式：麦克风帧与系统声音加权混音（权重归一化，clip 到 [-1,1]）
+                let mixed_buf: Vec<f32>;
+                let frame: &[f32] = if input_source == InputSource::Mixed && recording {
+                    let sys = take_from_pending(&mut system_pending, frame.len());
+                    let (w_sys, w_mic) = mix_weights.normalized();
+                    mixed_buf = frame
+                        .iter()
+                        .zip(sys.iter())
+                        .map(|(m, s)| (m * w_mic + s * w_sys).clamp(-1.0, 1.0))
+                        .collect();
+                    &mixed_buf
+                } else {
+                    frame
+                };
+                log::debug!("[VAD] Frame generated: {} samples", frame.len());
             if let Some((is_voice, added_len)) = handle_frame(frame, recording, &vad, &mut processed_samples) {
                 // 【分流逻辑】根据 use_streaming_channel 决定处理方式
                 // use_streaming_channel = true: 流式模式，跳过分段逻辑，直接送入流式模型
@@ -920,6 +1110,7 @@ fn run_consumer(
                 }
             }
         });
+        }
 
         // ===== Partial/Final: 处理识别结果 =====
         while let Ok(recognition) = recognition_rx.try_recv() {
@@ -1347,6 +1538,9 @@ fn run_consumer(
                                     let _ = handle_frame(frame, true, &vad, &mut processed_samples);
                                 });
                             }
+                            Ok(AudioChunk::SystemSamples(_)) => {
+                                // 系统音频由主循环处理，停止时忽略残留
+                            }
                             Ok(AudioChunk::EndOfStream) => break,
                             Err(_) => {
                                 log::debug!("Timeout waiting for EndOfStream, proceeding with captured audio");
@@ -1454,6 +1648,23 @@ fn run_consumer(
                     streaming_mode = enabled;
                     log::info!("Streaming mode set to: {}", enabled);
                 }
+                Cmd::SetInputSource(source) => {
+                    input_source = source;
+                    // 切换输入源时清空待混音缓冲，避免旧源残留音频粘连
+                    system_pending.clear();
+                    log::info!("[Capture] Input source set to: {}", source.as_str());
+                }
+                Cmd::SetMixWeights(sys_w, mic_w) => {
+                    mix_weights = MixWeights {
+                        system: sys_w.clamp(0.0, 1.0),
+                        mic: mic_w.clamp(0.0, 1.0),
+                    };
+                    log::info!(
+                        "[Capture] Mix weights set to: system={}, mic={}",
+                        mix_weights.system,
+                        mix_weights.mic
+                    );
+                }
                 Cmd::Shutdown => {
                     stop_flag.store(true, Ordering::Relaxed);
                     return;
@@ -1486,6 +1697,17 @@ struct StreamingRecordingStopped {
     pending_duration_secs: f64,
     /// Total recording duration from start to stop (in seconds)
     recording_duration_secs: f64,
+}
+
+/// 从系统音频待混音缓冲中取出 n 个样本（不足补零，取后移除）
+fn take_from_pending(pending: &mut Vec<f32>, n: usize) -> Vec<f32> {
+    let take = n.min(pending.len());
+    let mut out = vec![0.0; n];
+    for i in 0..take {
+        out[i] = pending[i];
+    }
+    pending.drain(0..take);
+    out
 }
 
 /// Frame resampler for converting input sample rate to 16kHz

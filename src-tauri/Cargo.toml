@@ -1,6 +1,6 @@
 [package]
 name = "goodsay-tauri"
-version = "0.0.1"
+version = "1.0.0"
 description = "GoodSay - 本地语音转文字桌面应用"
 authors = ["liu5xin"]
 edition = "2021"

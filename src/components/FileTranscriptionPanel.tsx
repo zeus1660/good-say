@@ -243,7 +243,7 @@ export default function FileTranscriptionPanel() {
 
           {/* 最近一条转录记录 */}
           {records.length > 0 && (
-            <div className="bg-white/60 backdrop-blur-xl rounded-xl p-4 border border-gray-100">
+            <div className="gs-glass-panel p-4">
               <div className="text-xs text-brand/70 mb-2">最近转录</div>
               <div className="flex items-start gap-3">
                 <svg className="w-5 h-5 text-brand/60 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -288,7 +288,7 @@ export default function FileTranscriptionPanel() {
             <>
               <div className="space-y-2">
                 {paginatedRecords.map(record => (
-                  <div key={record.id} className="group bg-white/60 backdrop-blur-xl rounded-xl p-3 border border-gray-100 hover:border-gray-200 hover:shadow-sm transition-all duration-200">
+                  <div key={record.id} className="gs-glass-panel gs-glass-panel--interactive group p-3">
                     <div className="flex items-start gap-3">
                       {/* 文件名 */}
                       <div className="flex-1 min-w-0">

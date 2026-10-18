@@ -41,6 +41,7 @@ mod catalog;
 mod commands;
 mod config;
 mod crash_report;
+mod credential_store;
 mod dictionary;
 mod history;
 mod llm;
@@ -2561,6 +2562,7 @@ fn main() {
             meeting::stop_meeting_recording,
             remove_to_trash,
             // 报告库文件读写 command（绕过 fs scope，std::fs 直写）
+            report_fs::choose_report_directory,
             report_fs::ensure_report_dir,
             report_fs::ensure_topic_folder,
             report_fs::save_report_file,

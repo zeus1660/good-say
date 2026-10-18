@@ -214,7 +214,7 @@ export default function SettingsSystem({ config, onSave, activationStatus, onOpe
 
       {/* Error message */}
       {error && (
-        <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl text-red-600 text-sm">
+        <div className="gs-notice gs-notice--error gs-notice--large mb-6">
           {error}
         </div>
       )}
@@ -222,9 +222,7 @@ export default function SettingsSystem({ config, onSave, activationStatus, onOpe
       {/* Settings list */}
       <div className="space-y-2">
         {/* Auto-start setting */}
-        <div className={`flex items-center justify-between p-3 rounded-xl border border-gray-100 transition-all duration-200 ${
-          autostartEnabled ? 'bg-white/70' : 'bg-white/60 backdrop-blur-xl hover:bg-gray-100'
-        }`}>
+        <div className={`gs-settings-row ${autostartEnabled ? 'gs-settings-row--active' : 'gs-settings-row--inactive'}`}>
           <div className="flex items-center">
             <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
               <svg className={`w-4 h-4 ${autostartEnabled ? 'text-gray-800' : 'text-brand/70'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -252,9 +250,7 @@ export default function SettingsSystem({ config, onSave, activationStatus, onOpe
         </div>
 
         {/* Minimize to tray on startup setting */}
-        <div className={`flex items-center justify-between p-3 rounded-xl border border-gray-100 transition-all duration-200 ${
-          minimizeToTray ? 'bg-white/70' : 'bg-white/60 backdrop-blur-xl hover:bg-gray-100'
-        }`}>
+        <div className={`gs-settings-row ${minimizeToTray ? 'gs-settings-row--active' : 'gs-settings-row--inactive'}`}>
           <div className="flex items-center">
             <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
               <svg className={`w-4 h-4 ${minimizeToTray ? 'text-gray-800' : 'text-brand/70'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -281,7 +277,7 @@ export default function SettingsSystem({ config, onSave, activationStatus, onOpe
         </div>
 
         {/* Language setting */}
-        <div className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-white/60 backdrop-blur-xl hover:bg-gray-100 transition-all duration-200">
+        <div className="gs-settings-row gs-settings-row--inactive">
           <div className="flex items-center">
             <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
               <svg className="w-4 h-4 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -304,9 +300,7 @@ export default function SettingsSystem({ config, onSave, activationStatus, onOpe
         </div>
 
         {/* Check updates setting */}
-        <div className={`flex items-center justify-between p-3 rounded-xl border border-gray-100 transition-all duration-200 ${
-          checkUpdates ? 'bg-white/70' : 'bg-white/60 backdrop-blur-xl hover:bg-gray-100'
-        }`}>
+        <div className={`gs-settings-row ${checkUpdates ? 'gs-settings-row--active' : 'gs-settings-row--inactive'}`}>
           <div className="flex items-center">
             <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
               <svg className={`w-4 h-4 ${checkUpdates ? 'text-gray-800' : 'text-brand/70'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -333,7 +327,7 @@ export default function SettingsSystem({ config, onSave, activationStatus, onOpe
         </div>
 
         {/* ASR Idle Timeout setting */}
-        <div className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-white/60 backdrop-blur-xl hover:bg-gray-100 transition-all duration-200">
+        <div className="gs-settings-row gs-settings-row--inactive">
           <div className="flex items-center">
             <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
               <svg className="w-4 h-4 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -361,7 +355,7 @@ export default function SettingsSystem({ config, onSave, activationStatus, onOpe
         </div>
 
         {/* Preview height setting */}
-        <div className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-white/60 backdrop-blur-xl hover:bg-gray-100 transition-all duration-200">
+        <div className="gs-settings-row gs-settings-row--inactive">
           <div className="flex items-center">
             <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
               <svg className="w-4 h-4 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -385,7 +379,7 @@ export default function SettingsSystem({ config, onSave, activationStatus, onOpe
         </div>
 
         {/* Microphone setting */}
-        <div className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-white/60 backdrop-blur-xl hover:bg-gray-100 transition-all duration-200">
+        <div className="gs-settings-row gs-settings-row--inactive">
           <div className="flex items-center">
             <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
               <svg className="w-4 h-4 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -414,7 +408,7 @@ export default function SettingsSystem({ config, onSave, activationStatus, onOpe
 
 
         {/* Open log directory */}
-        <div className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-white/60 backdrop-blur-xl hover:bg-gray-100 transition-all duration-200">
+        <div className="gs-settings-row gs-settings-row--inactive">
           <div className="flex items-center">
             <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
               <svg className="w-4 h-4 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">

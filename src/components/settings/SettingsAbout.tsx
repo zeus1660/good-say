@@ -104,7 +104,7 @@ export default function SettingsAbout({ onUpdateAvailable, initialAbout }: Setti
       </div>
 
       {/* Product description */}
-      <div className="mb-8 p-4 rounded-xl bg-white/60 backdrop-blur-xl border border-gray-100">
+      <div className="gs-glass-panel mb-8 p-4">
         {about?.detailDescription ? (
           <p className="text-sm text-gray-600 leading-relaxed">{about.detailDescription}</p>
         ) : null}
@@ -119,7 +119,7 @@ export default function SettingsAbout({ onUpdateAvailable, initialAbout }: Setti
       {/* Update check */}
       <div className="mb-8">
         <h3 className="text-xs font-medium text-brand/60 mb-2">{t('settings.about.update')}</h3>
-        <div className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-white/60 backdrop-blur-xl">
+        <div className="gs-glass-panel flex items-center justify-between p-3">
           <div className="flex items-center">
             <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
               <svg className="w-4 h-4 text-brand/70" fill="none" stroke="currentColor" viewBox="0 0 24 24">

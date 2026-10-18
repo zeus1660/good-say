@@ -1,0 +1,173 @@
+/* Shared component styles for repeated controls and surfaces across App pages. */
+.gs-field-label {
+  display: block;
+  margin-bottom: 0.5rem;
+  color: rgb(27 90 65 / 0.8);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.gs-field-label--tight {
+  margin-bottom: 0.25rem;
+  color: rgb(27 90 65 / 0.9);
+}
+
+.gs-field-label--activation {
+  margin-bottom: 0.375rem;
+  color: rgb(27 90 65 / 0.9);
+}
+
+.gs-field-label--subtle {
+  color: rgb(27 90 65 / 0.7);
+}
+
+.gs-field-label--inline {
+  margin-bottom: 0;
+  color: rgb(27 90 65 / 0.9);
+}
+
+.gs-form-control {
+  display: block;
+  width: 100%;
+  padding: 0.75rem 1rem;
+  border: 1px solid rgb(207 230 220 / 0.6);
+  border-radius: 0.75rem;
+  background: rgb(255 255 255 / 0.7);
+  color: #1b5a41;
+  transition: all 200ms ease-in-out;
+}
+
+.gs-form-control::placeholder {
+  color: rgb(27 90 65 / 0.5);
+}
+
+.gs-form-control:focus {
+  border-color: transparent;
+  outline: none;
+  box-shadow: 0 0 0 2px #10b981;
+}
+
+.gs-form-control--compact {
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.gs-form-control--prompt {
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.gs-form-control--official {
+  border-color: rgb(16 185 129 / 0.4);
+  background: rgb(255 255 255 / 0.6);
+}
+
+.gs-form-control--mono {
+  font-family: 'JetBrains Mono', 'SF Mono', Monaco, Consolas, monospace;
+  letter-spacing: 0.05em;
+}
+
+.gs-form-control--textarea {
+  resize: none;
+}
+
+.gs-form-control--small {
+  width: 7rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.gs-form-control--invalid {
+  border-color: #fca5a5;
+}
+
+.gs-form-control--listening,
+.gs-form-control--listening:focus {
+  box-shadow: 0 0 0 2px #fbbf24;
+}
+
+.gs-notice {
+  border: 1px solid transparent;
+  border-radius: 0.75rem;
+  padding: 0.625rem 1rem;
+  font-size: 0.875rem;
+}
+
+.gs-notice--error {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.gs-notice--error-dark {
+  border-color: rgb(248 113 113 / 0.3);
+  background: rgb(239 68 68 / 0.15);
+  color: #fecaca;
+}
+
+.gs-notice--success {
+  border-color: #cfe6dc;
+  background: #d7f5ea;
+  color: #2a7355;
+}
+
+.gs-notice--info {
+  border-color: rgb(16 185 129 / 0.4);
+  background: #d7f5ea;
+  color: #2a7355;
+}
+
+.gs-notice--compact {
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.gs-notice--spacious {
+  padding: 0.75rem;
+}
+
+.gs-notice--large {
+  padding: 1rem;
+}
+
+.gs-glass-panel {
+  border: 1px solid #f3f4f6;
+  border-radius: 0.75rem;
+  background: rgb(255 255 255 / 0.6);
+  backdrop-filter: blur(24px);
+}
+
+.gs-glass-panel--interactive {
+  transition: all 200ms ease-in-out;
+}
+
+.gs-glass-panel--interactive:hover {
+  border-color: #e5e7eb;
+  background: #f3f4f6;
+  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+}
+
+.gs-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid #f3f4f6;
+  border-radius: 0.75rem;
+  padding: 0.75rem;
+  transition: all 200ms ease-in-out;
+}
+
+.gs-settings-row--active {
+  background: rgb(255 255 255 / 0.7);
+}
+
+.gs-settings-row--inactive {
+  background: rgb(255 255 255 / 0.6);
+  backdrop-filter: blur(24px);
+}
+
+.gs-settings-row--inactive:hover {
+  background: #f3f4f6;
+}

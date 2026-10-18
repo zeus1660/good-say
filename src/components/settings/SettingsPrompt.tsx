@@ -404,14 +404,14 @@ export default function SettingsPrompt() {
 
         {isOfficialSelected && (
           <div>
-            <label className="block text-sm font-medium text-brand/70 mb-2">
+            <label className="gs-field-label gs-field-label--subtle">
               {t('settings.prompt.editPrompt')}
             </label>
             <textarea
               value={currentPromptValue}
               readOnly
               rows={12}
-              className="w-full px-4 py-3 bg-white/60 border border-brand-mint/40 rounded-lg text-sm text-brand focus:ring-2 focus:ring-brand-mint focus:border-transparent resize-none"
+              className="gs-form-control gs-form-control--prompt gs-form-control--official gs-form-control--textarea"
               placeholder={t('llmConfig.promptPlaceholder')}
             />
             <div className="flex justify-end mt-3">
@@ -428,7 +428,7 @@ export default function SettingsPrompt() {
       </div>
 
       {/* 用户自建区（可增删改） */}
-      <div className="p-4 rounded-xl bg-white/60 backdrop-blur-xl border border-gray-100">
+      <div className="gs-glass-panel p-4">
         <div className="flex items-center justify-between gap-4 mb-3">
           <div>
             <h2 className="text-sm font-semibold text-brand-deep">{t('settings.prompt.customPrompts')}</h2>
@@ -487,7 +487,7 @@ export default function SettingsPrompt() {
                 }}
                 placeholder={t('llmConfig.newPresetName')}
                 autoFocus
-                className="w-28 px-2 py-1 text-sm bg-white/70 border border-gray-1000 rounded-lg focus:ring-2 focus:ring-brand-mint focus:border-transparent"
+                className="gs-form-control gs-form-control--small"
               />
               <button
                 type="button"
@@ -515,14 +515,14 @@ export default function SettingsPrompt() {
 
         {!isOfficialSelected && (
           <div>
-            <label className="block text-sm font-medium text-brand/70 mb-2">
+            <label className="gs-field-label gs-field-label--subtle">
               {t('settings.prompt.editPrompt')}
             </label>
             <textarea
               value={currentPromptValue}
               onChange={(e) => handlePromptChange(e.target.value)}
               rows={12}
-              className="w-full px-4 py-3 bg-white/70 border border-gray-1000 rounded-lg text-sm text-brand focus:ring-2 focus:ring-brand-mint focus:border-transparent resize-none"
+              className="gs-form-control gs-form-control--prompt gs-form-control--textarea"
               placeholder={t('llmConfig.promptPlaceholder')}
             />
             <p className="mt-2 text-xs text-brand/60">

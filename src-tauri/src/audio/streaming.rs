@@ -790,11 +790,13 @@ mod tests {
             display_text: "Hello world".to_string(),
             delta: " world".to_string(),
             is_final: false,
+            source: "single".to_string(),
         };
 
         let json = serde_json::to_string(&event).unwrap();
         assert!(json.contains("Hello world"));
-        assert!(json.contains("is_final"));
+        assert!(json.contains("isFinal"));
+        assert!(json.contains("single"));
     }
 
     #[test]

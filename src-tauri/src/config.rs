@@ -702,6 +702,114 @@ pub struct LoadConfigResult {
     pub version_matches: bool,
 }
 
+fn hydrate_secret(value: &mut Option<String>, account: &str) -> Result<bool, String> {
+    if let Some(secret) = value.as_ref().filter(|secret| !secret.is_empty()) {
+        crate::credential_store::set(account, secret)?;
+        Ok(true)
+    } else {
+        if let Some(secret) = crate::credential_store::get(account)? {
+            *value = Some(secret);
+        }
+        Ok(false)
+    }
+}
+
+fn persist_and_redact_secret(value: &mut Option<String>, account: &str) -> Result<(), String> {
+    match value.as_ref().filter(|secret| !secret.is_empty()) {
+        Some(secret) => crate::credential_store::set(account, secret)?,
+        None => crate::credential_store::delete(account)?,
+    }
+    *value = None;
+    Ok(())
+}
+
+fn hydrate_config_secrets(config: &mut AppConfig) -> Result<bool, String> {
+    let mut migrated = false;
+    for (provider_id, provider) in &mut config.llm_providers {
+        migrated |= hydrate_secret(&mut provider.api_key, &format!("llm-provider:{provider_id}"))?;
+    }
+    migrated |= hydrate_secret(&mut config.llm.provider.api_key, "llm-legacy")?;
+    migrated |= hydrate_secret(&mut config.llm_provider.api_key, "llm-provider-legacy")?;
+    Ok(migrated)
+}
+
+fn persist_and_redact_config_secrets(config: &mut AppConfig) -> Result<(), String> {
+    for (provider_id, provider) in &mut config.llm_providers {
+        persist_and_redact_secret(&mut provider.api_key, &format!("llm-provider:{provider_id}"))?;
+    }
+    persist_and_redact_secret(&mut config.llm.provider.api_key, "llm-legacy")?;
+    persist_and_redact_secret(&mut config.llm_provider.api_key, "llm-provider-legacy")?;
+    Ok(())
+}
+
+fn redact_backup_secret_fields(value: &mut serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(fields) => {
+            let mut changed = false;
+            for (name, field) in fields.iter_mut() {
+                if matches!(name.to_ascii_lowercase().as_str(), "apikey" | "api_key") {
+                    if !field.is_null() {
+                        *field = serde_json::Value::Null;
+                        changed = true;
+                    }
+                } else {
+                    changed |= redact_backup_secret_fields(field);
+                }
+            }
+            changed
+        }
+        serde_json::Value::Array(items) => items
+            .iter_mut()
+            .fold(false, |changed, item| redact_backup_secret_fields(item) || changed),
+        _ => false,
+    }
+}
+
+fn sanitize_existing_config_backup(config_path: &PathBuf) -> Result<(), String> {
+    let backup_path = config_path.with_extension("backup.json");
+    if !backup_path.exists() {
+        return Ok(());
+    }
+    let content = fs::read_to_string(&backup_path)
+        .map_err(|e| format!("Failed to read config backup: {e}"))?;
+    let mut value: serde_json::Value = match serde_json::from_str(&content) {
+        Ok(value) => value,
+        Err(error) => {
+            log::warn!("[Config] Existing config backup is not valid JSON; left untouched: {error}");
+            return Ok(());
+        }
+    };
+    if redact_backup_secret_fields(&mut value) {
+        let sanitized = serde_json::to_string_pretty(&value)
+            .map_err(|e| format!("Failed to serialize sanitized config backup: {e}"))?;
+        fs::write(&backup_path, sanitized)
+            .map_err(|e| format!("Failed to sanitize config backup: {e}"))?;
+    }
+    Ok(())
+}
+
+fn trusted_report_directory() -> Result<String, String> {
+    Ok(crate::credential_store::get("report-directory")?
+        .unwrap_or_else(default_meeting_report_dir))
+}
+
+fn migrate_report_directory_from_config(legacy: &str) -> Result<String, String> {
+    if let Some(root) = crate::credential_store::get("report-directory")? {
+        return Ok(root);
+    }
+    let legacy_path = PathBuf::from(legacy);
+    if legacy_path.is_absolute() {
+        if let Ok(canonical) = legacy_path.canonicalize() {
+            if canonical.is_dir() {
+                let root = canonical.to_string_lossy().to_string();
+                crate::credential_store::set("report-directory", &root)?;
+                return Ok(root);
+            }
+        }
+    }
+    Ok(default_meeting_report_dir())
+}
+
 /// Load configuration from file
 ///
 /// 职责分离设计:
@@ -715,12 +823,15 @@ pub struct LoadConfigResult {
 #[tauri::command]
 pub fn load_config() -> Result<LoadConfigResult, String> {
     let config_path = get_config_path()?;
+    sanitize_existing_config_backup(&config_path)?;
 
     if !config_path.exists() {
         // 配置文件不存在，返回默认配置
         log::info!("[Config] Config file not found, using default config");
+        let mut config = AppConfig::default();
+        config.meeting.report_dir = trusted_report_directory()?;
         return Ok(LoadConfigResult {
-            config: AppConfig::default(),
+            config,
             version_matches: true,
         });
     }
@@ -764,13 +875,21 @@ pub fn load_config() -> Result<LoadConfigResult, String> {
             backup_path
         );
 
-        // 备份旧配置
-        if let Err(e) = fs::copy(&config_path, &backup_path) {
-            log::warn!("[Config] Failed to backup old config: {}", e);
+        // 备份偏好设置前先把旧 API Key 迁到系统凭证库，磁盘备份也必须脱敏。
+        if let Ok(mut old_config) = serde_json::from_str::<AppConfig>(&content) {
+            hydrate_config_secrets(&mut old_config)?;
+            persist_and_redact_config_secrets(&mut old_config)?;
+            let safe_backup = serde_json::to_string_pretty(&old_config)
+                .map_err(|e| format!("Failed to serialize sanitized backup: {e}"))?;
+            fs::write(&backup_path, safe_backup)
+                .map_err(|e| format!("Failed to write sanitized backup: {e}"))?;
+        } else {
+            log::warn!("[Config] Old config could not be parsed; skipping backup to avoid copying credentials");
         }
 
         // 重置为默认配置
-        let new_config = AppConfig::default();
+        let mut new_config = AppConfig::default();
+        new_config.meeting.report_dir = trusted_report_directory()?;
         log::info!(
             "[Config] New default config has config_version: {:?}",
             new_config.config_version
@@ -801,6 +920,10 @@ pub fn load_config() -> Result<LoadConfigResult, String> {
 
     // 版本匹配，正常加载
     let mut config: AppConfig = parsed.map_err(|e| format!("Failed to parse config file: {}", e))?;
+    let migrated_secrets = hydrate_config_secrets(&mut config)?;
+    let trusted_report_dir = migrate_report_directory_from_config(&config.meeting.report_dir)?;
+    let migrated_report_dir = config.meeting.report_dir != trusted_report_dir;
+    config.meeting.report_dir = trusted_report_dir;
 
     // 数据迁移：将旧的 model_id 字段迁移到新的 model 字段
     let migrated_model_refs = migrate_scene_model_refs(&mut config);
@@ -812,9 +935,11 @@ pub fn load_config() -> Result<LoadConfigResult, String> {
     let migrated_llm_config = migrate_global_llm_config(&mut config);
 
     // 如果发生了迁移，保存配置文件
-    if migrated_model_refs || migrated_prompt_types || migrated_llm_config {
+    if migrated_model_refs || migrated_prompt_types || migrated_llm_config || migrated_secrets || migrated_report_dir {
         log::info!("[Config] Migration occurred, saving updated config");
-        let config_content = serde_json::to_string_pretty(&config)
+        let mut disk_config = config.clone();
+        persist_and_redact_config_secrets(&mut disk_config)?;
+        let config_content = serde_json::to_string_pretty(&disk_config)
             .map_err(|e| format!("Failed to serialize config: {}", e))?;
         fs::write(&config_path, config_content)
             .map_err(|e| format!("Failed to write config file: {}", e))?;
@@ -999,7 +1124,7 @@ pub fn save_config_internal(config: &AppConfig, app_services: &AppServices) -> R
     log::info!("[save_config_internal] Config path: {:?}", config_path);
 
     // 确保版本号始终是当前版本
-    let config_to_save = if config.config_version != Some(CONFIG_VERSION) {
+    let mut config_to_save = if config.config_version != Some(CONFIG_VERSION) {
         let mut config = config.clone();
         config.config_version = Some(CONFIG_VERSION);
         log::info!("[save_config_internal] Updated config version to {}", CONFIG_VERSION);
@@ -1007,8 +1132,11 @@ pub fn save_config_internal(config: &AppConfig, app_services: &AppServices) -> R
     } else {
         config.clone()
     };
+    config_to_save.meeting.report_dir = trusted_report_directory()?;
 
-    let content = serde_json::to_string_pretty(&config_to_save)
+    let mut disk_config = config_to_save.clone();
+    persist_and_redact_config_secrets(&mut disk_config)?;
+    let content = serde_json::to_string_pretty(&disk_config)
         .map_err(|e| format!("Failed to serialize config: {}", e))?;
     log::info!(
         "[save_config_internal] Serialized config length: {} bytes",
@@ -1065,6 +1193,8 @@ pub fn save_config(
 
     // 如果前端传递的配置没有自定义目录，使用内存中的值
     let mut config = config;
+    // 报告目录只能由 Rust 端的原生目录选择器修改，避免 IPC 调用借配置保存越权。
+    config.meeting.report_dir = trusted_report_directory()?;
     if config.custom_asr_model_dirs.is_empty() && !custom_dirs.is_empty() {
         log::info!(
             "[save_config] 保留内存中的 custom_asr_model_dirs: {:?}",

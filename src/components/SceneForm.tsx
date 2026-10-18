@@ -381,16 +381,16 @@ export default function SceneForm({
         <form onSubmit={handleSubmit} className="p-6 space-y-5">
           {/* Shortcut */}
           <div>
-            <label htmlFor="shortcut" className="block text-sm font-medium text-brand/80 mb-2">
+            <label htmlFor="shortcut" className="gs-field-label">
               {t('sceneForm.shortcut')}
             </label>
             <button
               type="button"
               ref={inputRef}
               onClick={handleInputClick}
-              className={`w-full px-4 py-3 bg-white/70 border rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent transition-all duration-200 text-left ${
-                errors.shortcut || errors.conflict || conflictWarning ? 'border-red-300' : 'border-gray-1000'
-              } ${isListening ? 'ring-2 ring-amber-400' : ''}`}
+              className={`gs-form-control text-left ${
+                errors.shortcut || errors.conflict || conflictWarning ? 'gs-form-control--invalid' : ''
+              } ${isListening ? 'gs-form-control--listening' : ''}`}
             >
               {isListening ? (
                 <span className="text-brand/60 animate-pulse">
@@ -437,14 +437,14 @@ export default function SceneForm({
 
           {/* Prompt Type Selection */}
           <div>
-            <label htmlFor="promptType" className="block text-sm font-medium text-brand/80 mb-2">
+            <label htmlFor="promptType" className="gs-field-label">
               {t('llmConfig.scenePrompt')}
             </label>
             <select
               id="promptType"
               value={promptType}
               onChange={(e) => setPromptType(e.target.value)}
-              className="w-full px-4 py-3 bg-white/70 border border-gray-1000 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent transition-all duration-200"
+              className="gs-form-control"
             >
               {BUILTIN_PROMPT_TYPES.map((type) => (
                 <option key={type.id} value={type.id}>
@@ -468,7 +468,7 @@ export default function SceneForm({
           {/* Custom Prompt (only show when "custom" is selected) */}
           {promptType === 'custom' && (
             <div>
-              <label htmlFor="customPrompt" className="block text-sm font-medium text-brand/80 mb-2">
+              <label htmlFor="customPrompt" className="gs-field-label">
                 {t('llmConfig.promptPlaceholder')}
               </label>
               <textarea
@@ -477,7 +477,7 @@ export default function SceneForm({
                 onChange={(e) => setCustomPrompt(e.target.value)}
                 placeholder={t('llmConfig.promptPlaceholder')}
                 rows={4}
-                className="w-full px-4 py-3 bg-white/70 border border-gray-1000 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent transition-all duration-200 resize-none"
+                className="gs-form-control gs-form-control--textarea"
               />
               <p className="mt-1.5 text-xs text-brand/70">{t('llmConfig.promptTip')}</p>
             </div>

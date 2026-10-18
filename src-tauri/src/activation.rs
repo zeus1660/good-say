@@ -1,7 +1,7 @@
 // src-tauri/src/activation.rs
 //! 激活流程：设备 ID 持久化、本地激活态管理、在线激活/续验请求。
 //!
-//! 本地状态文件: <User Data>/activation.json（与 config.json 同目录，即应用配置目录）
+//! 非敏感状态保存在 activation.json；激活码、邮箱和令牌保存在系统凭证库。
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -96,8 +96,26 @@ fn load_file() -> Result<ActivationFile, String> {
         return Ok(ActivationFile::default());
     }
     let content = fs::read_to_string(&path).map_err(|e| format!("读取激活状态文件失败: {}", e))?;
-    match serde_json::from_str(&content) {
-        Ok(file) => Ok(file),
+    match serde_json::from_str::<ActivationFile>(&content) {
+        Ok(mut file) => {
+            if let Some(state) = file.activation.as_ref() {
+                let has_legacy_secrets = !state.code.is_empty()
+                    || !state.email.is_empty()
+                    || !state.token.is_empty()
+                    || !state.expires_at.is_empty();
+                if has_legacy_secrets {
+                    let stored = serde_json::to_string(state)
+                        .map_err(|e| format!("序列化激活凭证失败: {e}"))?;
+                    crate::credential_store::set("activation-state", &stored)?;
+                    save_file(&file)?;
+                } else {
+                    let stored = crate::credential_store::get("activation-state")?;
+                    file.activation = stored
+                        .and_then(|value| serde_json::from_str::<ActivationState>(&value).ok());
+                }
+            }
+            Ok(file)
+        }
         Err(e) => {
             log::warn!("[Activation] 激活状态文件解析失败，按未激活处理: {}", e);
             Ok(ActivationFile::default())
@@ -107,7 +125,21 @@ fn load_file() -> Result<ActivationFile, String> {
 
 fn save_file(file: &ActivationFile) -> Result<(), String> {
     let path = activation_file_path()?;
-    let content = serde_json::to_string_pretty(file).map_err(|e| format!("序列化激活状态失败: {}", e))?;
+    let mut disk_file = file.clone();
+    if let Some(state) = file.activation.as_ref() {
+        let stored = serde_json::to_string(state)
+            .map_err(|e| format!("序列化激活凭证失败: {e}"))?;
+        crate::credential_store::set("activation-state", &stored)?;
+        if let Some(disk_state) = disk_file.activation.as_mut() {
+            disk_state.code.clear();
+            disk_state.email.clear();
+            disk_state.token.clear();
+            disk_state.expires_at.clear();
+        }
+    } else {
+        crate::credential_store::delete("activation-state")?;
+    }
+    let content = serde_json::to_string_pretty(&disk_file).map_err(|e| format!("序列化激活状态失败: {}", e))?;
     fs::write(&path, content).map_err(|e| format!("写入激活状态文件失败: {}", e))
 }
 
@@ -359,6 +391,38 @@ pub async fn verify_activation() -> Result<VerifyResult, String> {
             message: "激活有效".to_string(),
             reason: "valid".to_string(),
         });
+    }
+
+    // GOODSAY_ACTIVATION_SECRET rotation invalidates old HMAC tokens. If the license
+    // remains active on this same device, ask the server to issue a replacement token.
+    if result.reason == "invalid" && !activation.code.is_empty() {
+        match client
+            .post(format!("{}{}", API_BASE_URL, ACTIVATE_PATH))
+            .json(&serde_json::json!({
+                "code": activation.code,
+                "email": activation.email,
+                "device_id": activation.device_id,
+            }))
+            .send()
+            .await
+        {
+            Ok(response) => match response.json::<ActivateResult>().await {
+                Ok(renewed) if renewed.ok && !renewed.token.is_empty() => {
+                    activation.token = renewed.token;
+                    activation.expires_at = renewed.expires_at;
+                    activation.last_verified_at = now_unix_seconds().to_string();
+                    file.activation = Some(activation.clone());
+                    save_file(&file)?;
+                    return Ok(VerifyResult {
+                        ok: true,
+                        message: "激活凭证已安全更新".to_string(),
+                        reason: "valid".to_string(),
+                    });
+                }
+                _ => {}
+            },
+            Err(error) => log::warn!("[Activation] 续签凭证请求失败: {}", error),
+        }
     }
 
     // 服务端明确拒绝：吊销/过期/设备不匹配/凭证无效 → 清除本地激活态

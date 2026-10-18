@@ -258,7 +258,7 @@ export default function ProviderConfigModal({
             {/* API Key */}
             {(meta.requiresApiKey || meta.id === 'custom') && (
               <div>
-                <label className="block text-sm font-medium text-brand/90 mb-1">
+                <label className="gs-field-label gs-field-label--tight">
                   {t('provider.apiKey')}
                 </label>
                 <input
@@ -266,7 +266,7 @@ export default function ProviderConfigModal({
                   value={apiKey}
                   onChange={(e) => handleApiKeyChange(e.target.value)}
                   placeholder={t('provider.apiKeyPlaceholder')}
-                  className="w-full px-3 py-2 bg-white/70 border border-gray-1000 rounded-lg text-sm text-brand placeholder:text-brand/50 focus:ring-2 focus:ring-brand-mint focus:border-transparent"
+                  className="gs-form-control gs-form-control--compact"
                 />
                 {apiKeyError && (
                   <p className="mt-1 text-xs text-red-500">{apiKeyError}</p>
@@ -308,7 +308,7 @@ export default function ProviderConfigModal({
             {testResult === 'success' && (
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-sm font-medium text-brand/90">
+                  <label className="gs-field-label gs-field-label--inline">
                     {t('provider.selectModel')}
                   </label>
                   {/* 已配置时显示刷新按钮 */}
@@ -329,7 +329,7 @@ export default function ProviderConfigModal({
                   <select
                     value={selectedModel}
                     onChange={(e) => setSelectedModel(e.target.value)}
-                    className="w-full px-3 py-2 bg-white/70 border border-gray-1000 rounded-lg text-sm text-brand placeholder:text-brand/50 focus:ring-2 focus:ring-brand-mint focus:border-transparent"
+                    className="gs-form-control gs-form-control--compact"
                   >
                     {availableModels.map((model) => (
                       <option key={model} value={model}>
@@ -371,13 +371,13 @@ export default function ProviderConfigModal({
                   <div className="space-y-4 mt-4">
                     {/* Keep Alive 配置 */}
                     <div>
-                      <label className="block text-sm font-medium text-brand/90 mb-1">
+                      <label className="gs-field-label gs-field-label--tight">
                         {t('provider.keepAlive')}
                       </label>
                       <select
                         value={keepAlive}
                         onChange={(e) => setKeepAlive(e.target.value)}
-                        className="w-full px-3 py-2 bg-white/70 border border-gray-1000 rounded-lg text-sm text-brand focus:ring-2 focus:ring-brand-mint"
+                        className="gs-form-control gs-form-control--compact"
                       >
                         <option value="0">{t('provider.keepAliveOptions.immediate')}</option>
                         <option value="2m">{t('provider.keepAliveOptions.short')}</option>
@@ -392,7 +392,7 @@ export default function ProviderConfigModal({
 
                     {/* Context Limit 配置 */}
                     <div>
-                      <label className="block text-sm font-medium text-brand/90 mb-1">
+                      <label className="gs-field-label gs-field-label--tight">
                         {t('provider.contextLimit')}
                       </label>
                       <input
@@ -400,7 +400,7 @@ export default function ProviderConfigModal({
                         value={contextLimit}
                         onChange={(e) => setContextLimit(e.target.value)}
                         placeholder="4096"
-                        className="w-full px-3 py-2 bg-white/70 border border-gray-1000 rounded-lg text-sm text-brand focus:ring-2 focus:ring-brand-mint"
+                        className="gs-form-control gs-form-control--compact"
                       />
                       <p className="mt-1 text-xs text-brand/70">
                         {t('provider.contextLimitDescription')}

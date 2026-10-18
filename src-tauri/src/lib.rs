@@ -4,6 +4,7 @@
 pub mod backends;
 pub mod catalog;
 pub mod config;
+pub mod credential_store;
 pub mod dictionary;
 pub mod file_ops;
 pub mod file_transcription;

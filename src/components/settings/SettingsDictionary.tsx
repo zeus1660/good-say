@@ -170,7 +170,7 @@ export default function SettingsDictionary({ config, onSave }: SettingsDictionar
 
       {/* Error message */}
       {error && (
-        <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl text-red-600 text-sm">
+        <div className="gs-notice gs-notice--error gs-notice--large mb-6">
           {error}
         </div>
       )}
@@ -207,7 +207,7 @@ export default function SettingsDictionary({ config, onSave }: SettingsDictionar
         </div>
 
         {/* Words textarea */}
-        <div className="p-3 rounded-xl border border-gray-100 bg-white/60 backdrop-blur-xl hover:bg-gray-100 transition-all duration-200">
+        <div className="gs-glass-panel gs-glass-panel--interactive p-3">
           <div className="flex items-center mb-3">
             <div className="w-8 h-8 bg-white/70 rounded-lg flex items-center justify-center mr-3">
               <svg className={`w-4 h-4 ${enabled ? 'text-gray-800' : 'text-brand/60'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">

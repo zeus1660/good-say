@@ -342,7 +342,7 @@ export default function UpdateDialog({
 
           {/* Error message */}
           {dialogState === 'error' && (
-            <div className="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-sm text-red-600">
+            <div className="gs-notice gs-notice--error gs-notice--compact">
               {error}
             </div>
           )}

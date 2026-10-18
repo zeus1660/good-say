@@ -56,7 +56,7 @@ export default function SettingsAnnouncement({ initialData }: SettingsAnnounceme
 
       {selectedAnnouncement ? (
         // 公告详情视图
-        <div className="rounded-xl border border-gray-100 bg-white/60 backdrop-blur-xl overflow-hidden">
+        <div className="gs-glass-panel overflow-hidden">
           <div className="px-4 py-3 border-b border-gray-100 flex items-center gap-2">
             <button
               onClick={() => setSelectedAnnouncement(null)}
@@ -80,7 +80,7 @@ export default function SettingsAnnouncement({ initialData }: SettingsAnnounceme
         </div>
       ) : (
         // 外层公告列表：多条标题 + 摘要，点击查看详情
-        <div className="rounded-xl border border-gray-100 bg-white/60 backdrop-blur-xl overflow-hidden">
+        <div className="gs-glass-panel overflow-hidden">
           {announcements.items.map((item: AnnouncementItem, idx: number) => (
             <button
               key={`${item.createdAt}-${idx}`}

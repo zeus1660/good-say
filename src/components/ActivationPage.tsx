@@ -101,12 +101,12 @@ export default function ActivationPage({ deviceId, appName, onActivated, onTrial
           </div>
 
           {isQuotaExhausted && (
-            <div className="mb-5 p-3 rounded-xl bg-brand-mint-soft border border-brand-mint/40 text-brand-deep text-sm text-center font-medium">
+            <div className="gs-notice gs-notice--info gs-notice--spacious mb-5 text-center font-medium">
               试用次数已用完，请激活后继续使用
             </div>
           )}
           {trialNotice && !isQuotaExhausted && (
-            <div className="mb-5 p-3 rounded-xl bg-brand-mint-soft border border-brand-mint/40 text-brand-deep text-sm text-center font-medium">
+            <div className="gs-notice gs-notice--info gs-notice--spacious mb-5 text-center font-medium">
               {trialNotice}
             </div>
           )}
@@ -114,7 +114,7 @@ export default function ActivationPage({ deviceId, appName, onActivated, onTrial
           <form onSubmit={handleSubmit} className="space-y-5">
             {/* 激活码 */}
             <div>
-              <label htmlFor="activation-code" className="block text-sm font-medium text-brand/90 mb-1.5">
+              <label htmlFor="activation-code" className="gs-field-label gs-field-label--activation">
                 激活码
               </label>
               <input
@@ -125,13 +125,13 @@ export default function ActivationPage({ deviceId, appName, onActivated, onTrial
                 placeholder="XXXX-XXXX-XXXX-XXXX"
                 autoComplete="off"
                 spellCheck={false}
-                className="w-full px-4 py-3 bg-white/70 border border-gray-1000 rounded-xl font-mono tracking-wider text-brand placeholder:text-brand/50 focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent transition-all duration-200"
+                className="gs-form-control gs-form-control--mono"
               />
             </div>
 
             {/* 申请人邮箱 */}
             <div>
-              <label htmlFor="activation-email" className="block text-sm font-medium text-brand/90 mb-1.5">
+              <label htmlFor="activation-email" className="gs-field-label gs-field-label--activation">
                 申请人邮箱
               </label>
               <input
@@ -142,18 +142,18 @@ export default function ActivationPage({ deviceId, appName, onActivated, onTrial
                 placeholder="name@example.com"
                 autoComplete="off"
                 spellCheck={false}
-                className="w-full px-4 py-3 bg-white/70 border border-gray-1000 rounded-xl text-brand placeholder:text-brand/50 focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent transition-all duration-200"
+                className="gs-form-control"
               />
             </div>
 
             {/* 错误 / 成功提示 */}
             {error && (
-              <div className="text-sm text-red-200 bg-red-500/15 border border-red-400/30 rounded-xl px-4 py-2.5">
+              <div className="gs-notice gs-notice--error-dark">
                 {error}
               </div>
             )}
             {success && (
-              <div className="text-sm text-brand-deep bg-brand-mint-soft border border-brand-line rounded-xl px-4 py-2.5">
+              <div className="gs-notice gs-notice--success">
                 激活成功，正在进入应用…
               </div>
             )}

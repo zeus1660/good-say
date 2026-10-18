@@ -809,18 +809,12 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
    */
   async function handleChangeReportDir() {
     try {
-      const { open } = await import('@tauri-apps/plugin-dialog');
-      const selected = await open({
-        directory: true,
-        title: '选择报告存储位置',
-        defaultPath: reportDir,
-      });
+      const selected = await invoke<string | null>('choose_report_directory');
       if (!selected) {
         showToast({ type: 'info', title: '已取消更改', description: '保留当前存储位置' });
         return;
       }
-      const dir = Array.isArray(selected) ? selected[0] : selected;
-      const normalized = dir.replace(/\/+$/, '');
+      const normalized = selected.replace(/\/+$/, '');
       setReportDir(normalized);
       await persistConfig({ targetLanguage, saveAudio, reportDir: normalized });
       showToast({ type: 'success', title: '存储位置已更新', description: normalized });

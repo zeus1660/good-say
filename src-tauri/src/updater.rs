@@ -7,6 +7,7 @@ use futures_util::StreamExt;
 use log::{info, warn};
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
+use minisign_verify::{PublicKey, Signature};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,6 +21,9 @@ const GITHUB_LATEST_URL: &str = "https://www.good-say.com/updates/v{{version}}/l
 
 /// Gitee latest.json URL
 const GITEE_LATEST_URL: &str = "https://www.good-say.com/updates/v{{version}}/latest.json";
+
+/// Minisign public key configured in tauri.conf.json (base64-decoded key body).
+const UPDATE_MINISIGN_PUBLIC_KEY: &str = "RWS42v0Z2r7n7O3ugedgUyA6JZr+d/DSqOzxRohhJB5gWGyXFyJqTpdy";
 
 /// 下载取消标志
 static DOWNLOAD_CANCELLED: Lazy<AtomicBool> = Lazy::new(|| AtomicBool::new(false));
@@ -415,6 +419,11 @@ pub async fn check_for_updates_v2(
         .platforms
         .get(platform)
         .ok_or_else(|| format!("Platform {} not found in latest.json", platform))?;
+    if platform_info.signature.trim().is_empty() {
+        return Err("更新源缺少签名，已拒绝本次更新".into());
+    }
+    Signature::decode(&platform_info.signature)
+        .map_err(|_| "更新源签名格式无效，已拒绝本次更新".to_string())?;
 
     // 更新检查状态
     let mut state = load_update_state().unwrap_or_default();
@@ -446,16 +455,36 @@ pub async fn download_and_install_update_v2(
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
     info!("[UpdaterV2] Starting download and install...");
-    info!("[UpdaterV2] Download URL: {}", url);
-    info!("[UpdaterV2] Signature: {}...", &signature[..50.min(signature.len())]);
+    if signature.trim().is_empty() {
+        return Err("更新包缺少签名，已拒绝安装".into());
+    }
+    let parsed_url = reqwest::Url::parse(&url).map_err(|_| "更新下载地址无效".to_string())?;
+    if parsed_url.scheme() != "https"
+        || parsed_url.host_str() != Some("www.good-say.com")
+        || !parsed_url.path().starts_with("/releases/")
+    {
+        return Err("更新下载地址不在受信任的 HTTPS 发布目录中".into());
+    }
+    let signature = Signature::decode(&signature)
+        .map_err(|_| "更新签名格式无效，已拒绝安装".to_string())?;
+    let public_key = PublicKey::from_base64(UPDATE_MINISIGN_PUBLIC_KEY)
+        .map_err(|_| "客户端内置更新公钥无效".to_string())?;
+    let mut verifier = public_key
+        .verify_stream(&signature)
+        .map_err(|_| "更新签名与客户端内置公钥不匹配".to_string())?;
 
     // 重置取消标志
     DOWNLOAD_CANCELLED.store(false, Ordering::SeqCst);
 
     // 获取临时目录
     let temp_dir = std::env::temp_dir();
-    let file_name = url.rsplit('/').next().unwrap_or("update.bin");
-    let file_path = temp_dir.join(file_name);
+    #[cfg(target_os = "windows")]
+    let update_name = format!("goodsay-update-{}.exe", uuid::Uuid::new_v4());
+    #[cfg(target_os = "macos")]
+    let update_name = format!("goodsay-update-{}.app.tar.gz", uuid::Uuid::new_v4());
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let update_name = format!("goodsay-update-{}", uuid::Uuid::new_v4());
+    let file_path = temp_dir.join(update_name);
 
     info!("[UpdaterV2] Download destination: {}", file_path.display());
 
@@ -494,7 +523,10 @@ pub async fn download_and_install_update_v2(
         .ok();
 
     // 创建文件
-    let mut file = fs::File::create(&file_path)
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&file_path)
         .map_err(|e| format!("Failed to create file: {}", e))?;
 
     // 流式下载
@@ -513,6 +545,7 @@ pub async fn download_and_install_update_v2(
             fs::remove_file(&file_path).ok();
             format!("Failed to read chunk: {}", e)
         })?;
+        verifier.update(&chunk);
 
         // 写入文件
         use std::io::Write;
@@ -548,10 +581,11 @@ pub async fn download_and_install_update_v2(
     drop(file);
     info!("[UpdaterV2] File handle closed");
 
-    // 验证签名（可选，开发阶段可以跳过）
-    // TODO: 实现 minisign 签名验证
-    // 目前先跳过签名验证，直接安装
-    info!("[UpdaterV2] Signature verification skipped (to be implemented)");
+    if let Err(error) = verifier.finalize() {
+        fs::remove_file(&file_path).ok();
+        return Err(format!("更新包验签失败，已拒绝安装: {error}"));
+    }
+    info!("[UpdaterV2] Minisign verification passed");
 
     // 安装更新
     install_update_v2(&file_path, &app_handle)?;

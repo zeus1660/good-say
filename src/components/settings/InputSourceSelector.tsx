@@ -100,13 +100,13 @@ export default function InputSourceSelector({ compact = false }: InputSourceSele
     return (
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2">
-          <label className="text-xs text-brand/70">输入源</label>
-          <div className="relative">
+          <label className="text-sm text-brand/70">输入源</label>
+          <div className="relative shrink-0">
             <select
               value={source}
               disabled={saving}
               onChange={(e) => handleSourceChange(e.target.value as InputSourceMode)}
-              className="appearance-none px-6 py-1.5 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg max-w-[200px] focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
+              className="appearance-none px-6 py-1.5 text-sm text-brand bg-white/70 border border-gray-200 rounded-lg max-w-[200px] focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
             >
               {SOURCE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -117,8 +117,8 @@ export default function InputSourceSelector({ compact = false }: InputSourceSele
             </svg>
           </div>
           {source === 'mixed' && (
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] text-brand/60 whitespace-nowrap">系统 {Math.round(systemWeight * 100)}%</span>
+            <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+              <span className="text-xs text-brand/60 whitespace-nowrap">系统 {Math.round(systemWeight * 100)}%</span>
               <input
                 type="range"
                 min={0}
@@ -128,12 +128,12 @@ export default function InputSourceSelector({ compact = false }: InputSourceSele
                 onChange={(e) => handleSystemWeightChange(Number(e.target.value))}
                 className="w-20 accent-[var(--brand-mint)]"
               />
-              <span className="text-[10px] text-brand/60 whitespace-nowrap">麦克风 {Math.round(micWeight * 100)}%</span>
+              <span className="text-xs text-brand/60 whitespace-nowrap">麦克风 {Math.round(micWeight * 100)}%</span>
             </div>
           )}
         </div>
         {needsPermission && (
-          <div className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
+          <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
             系统声音采集需「屏幕录制」权限：系统设置 → 隐私与安全性 → 屏幕录制 勾选本应用后重试
           </div>
         )}

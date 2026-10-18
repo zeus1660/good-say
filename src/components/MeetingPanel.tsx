@@ -994,7 +994,7 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
         </div>
         <button
           onClick={onClose}
-          className="px-3 py-1.5 text-xs text-brand/70 bg-white/60 border border-gray-200 rounded-lg hover:bg-white/90 hover:text-brand/90 transition-colors shrink-0"
+          className="px-3 py-1.5 text-sm text-brand/70 bg-white/60 border border-gray-200 rounded-lg hover:bg-white/90 hover:text-brand/90 transition-colors shrink-0"
         >
           {state.active ? '返回主页（同传进行中，悬浮窗保持显示）' : '返回主页'}
         </button>
@@ -1035,15 +1035,15 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
       {activeTab === 'meeting' ? (
         <>
           {/* 独立设置条：场景 / 目标语言 / 保存音频 / ASR 模型 / 输入源 */}
-          <div className="flex flex-wrap items-center gap-4 px-5 pt-4">
+          <div className="flex flex-wrap items-center gap-x-3 px-5 pt-4">
             <div className="flex items-center gap-2">
-              <label className="text-xs text-brand/70">{t('meeting.scenes.label')}</label>
+              <label className="text-sm text-brand/70">{t('meeting.scenes.label')}</label>
               <div className="relative">
                 <select
                   value={quickMode ? QUICK_MODE_VALUE : meetingScene}
                   disabled={state.active}
                   onChange={(e) => handleSceneModeChange(e.target.value as MeetingSceneMode)}
-                  className="appearance-none px-8 py-1.5 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
+                  className="appearance-none px-8 py-1.5 text-sm text-brand bg-white/70 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
                 >
                   <option value={QUICK_MODE_VALUE}>{t('meeting.scenes.quick')}</option>
                   {MEETING_SCENES.map((s) => (
@@ -1057,7 +1057,7 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
             </div>
 
             <div className="flex items-center gap-2">
-              <label className="text-xs text-brand/70">目标语言</label>
+              <label className="text-sm text-brand/70">目标语言</label>
               <div className="relative">
                 <select
                   value={targetLanguage}
@@ -1067,7 +1067,7 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
                     setTargetLanguage(v);
                     persistConfig({ targetLanguage: v, saveAudio });
                   }}
-                  className="appearance-none px-8 py-1.5 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
+                  className="appearance-none px-8 py-1.5 text-sm text-brand bg-white/70 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
                 >
                   {LANGUAGE_OPTIONS.map((o) => (
                     <option key={o.code} value={o.code}>{o.label}</option>
@@ -1080,7 +1080,7 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="text-xs text-brand/70">保存同传音频</span>
+              <span className="text-sm text-brand/70">保存同传音频</span>
               <button
                 type="button"
                 role="switch"
@@ -1100,12 +1100,12 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
             </div>
 
             <div className="flex items-center gap-2">
-              <label className="text-xs text-brand/70">ASR 模型</label>
+              <label className="text-sm text-brand/70">ASR 模型</label>
               <div className="relative">
                 <select
                   value={meetingAsrModelId}
                   onChange={(e) => handleAsrModelChange(e.target.value)}
-                  className="appearance-none px-8 py-1.5 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg max-w-[240px] focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent transition-all duration-200"
+                  className="appearance-none px-8 py-1.5 text-sm text-brand bg-white/70 border border-gray-200 rounded-lg max-w-[240px] focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent transition-all duration-200"
                 >
                   {asrModels
                     .filter((m) => m.downloaded || m.preset.id === meetingAsrModelId)
@@ -1127,7 +1127,7 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
           </div>
 
           {/* 流式 ASR 建议小字提示 */}
-          <p className="px-5 pt-3 pb-1 text-[11px] text-brand/50 leading-relaxed">
+          <p className="px-5 pt-3 pb-1 text-xs text-brand/50 leading-relaxed">
             推荐使用流式 ASR 模型（如 nemotron-3.5-asr-streaming-0.6b），可实现实时分段同传；非流式模型（如 Qwen3-ASR）只能整段转写、无实时分段
           </p>
           {/* 流式 ASR 回退提示条 */}
@@ -1142,7 +1142,7 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
           <main className="flex-1 min-h-0 flex gap-5 px-5 py-5">
         {/* 原文栏 */}
         <section className="flex-1 flex flex-col min-w-0 border border-gray-200 rounded-xl bg-gray-50/70 shadow-sm">
-          <div className="px-4 py-2.5 text-xs font-semibold text-brand-deep bg-brand-mint/10 border-b border-gray-200 rounded-t-xl flex items-center gap-1.5">
+          <div className="px-4 py-2.5 text-sm font-semibold text-brand-deep bg-brand-mint/10 border-b border-gray-200 rounded-t-xl flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-brand-mint" />
             实时转写原文（{segments.length} 段）
           </div>
@@ -1179,7 +1179,7 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
 
         {/* 译文栏 */}
         <section className="flex-1 flex flex-col min-w-0 border border-gray-200 rounded-xl bg-white shadow-sm">
-          <div className="px-4 py-2.5 text-xs font-semibold text-brand-deep border-b border-gray-200 rounded-t-xl flex items-center gap-1.5">
+          <div className="px-4 py-2.5 text-sm font-semibold text-brand-deep border-b border-gray-200 rounded-t-xl flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-brand-mint/50" />
             逐段译文（目标语言：{LANGUAGE_OPTIONS.find((o) => o.code === state.targetLanguage)?.label ?? state.targetLanguage}）
           </div>
@@ -1238,8 +1238,8 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
         </section>
       </main>
 
-          {/* 底部操作区：整条容器四角圆角，与内容区间距拉开 */}
-          <footer className="px-5 py-4 border border-gray-200 bg-white flex flex-wrap items-center gap-3 rounded-2xl mx-4 mb-4">
+          {/* 底部操作区：右对齐、间距加大、与内容区间距拉开 */}
+          <footer className="px-5 py-4 border border-gray-200 bg-white flex flex-wrap items-center justify-end gap-4 rounded-2xl mx-4 mb-4">
             {!state.active ? (
               <button
                 onClick={handleStart}

@@ -134,6 +134,8 @@ interface StreamingTextEvent {
   displayText: string;
   delta: string;
   isFinal: boolean;
+  /** 来源轨标识：mic / system / mixed（方案 C 双轨透传，浮动面板按需使用） */
+  source: string;
 }
 
 interface StreamingErrorEvent {

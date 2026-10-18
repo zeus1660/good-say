@@ -1,4 +1,9 @@
 fn main() {
+    // 为最终二进制添加 Swift 运行时 rpath：screencapturekit 依赖
+    // @rpath/libswift_Concurrency.dylib，但其 build.rs 的 rustc-link-arg
+    // 不会传递到根包产物，需在此处显式指定。
+    println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
+
     // Stage transcribe-cpp's shared runtime libraries for the installer
     stage_transcribe_runtime_libs();
 

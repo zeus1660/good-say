@@ -96,8 +96,53 @@ export default function InputSourceSelector({ compact = false }: InputSourceSele
 
   const needsPermission = source !== 'mic' && !permGranted && permSupported;
 
+  if (compact) {
+    return (
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          <label className="text-xs text-brand/70">输入源</label>
+          <div className="relative">
+            <select
+              value={source}
+              disabled={saving}
+              onChange={(e) => handleSourceChange(e.target.value as InputSourceMode)}
+              className="appearance-none px-6 py-1.5 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg max-w-[200px] focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
+            >
+              {SOURCE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+            <svg className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-brand/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
+          </div>
+          {source === 'mixed' && (
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] text-brand/60 whitespace-nowrap">系统 {Math.round(systemWeight * 100)}%</span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={systemWeight}
+                onChange={(e) => handleSystemWeightChange(Number(e.target.value))}
+                className="w-20 accent-[var(--brand-mint)]"
+              />
+              <span className="text-[10px] text-brand/60 whitespace-nowrap">麦克风 {Math.round(micWeight * 100)}%</span>
+            </div>
+          )}
+        </div>
+        {needsPermission && (
+          <div className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
+            系统声音采集需「屏幕录制」权限：系统设置 → 隐私与安全性 → 屏幕录制 勾选本应用后重试
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className={compact ? '' : 'mt-4 p-4 bg-white/60 backdrop-blur-xl rounded-xl'}>
+    <div className="mt-4 p-4 bg-white/60 backdrop-blur-xl rounded-xl">
       {!compact && (
         <h3 className="text-sm font-medium text-gray-800 mb-3">输入源</h3>
       )}

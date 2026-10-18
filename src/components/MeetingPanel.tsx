@@ -985,115 +985,16 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
 
   return (
     <div className="h-full flex flex-col min-h-0 overflow-hidden">
-      {/* 顶部工具栏 */}
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3 border-b border-gray-200/70 bg-white/60 backdrop-blur-xl">
-        <div className="flex items-center gap-2">
-          <span className={`w-2.5 h-2.5 rounded-full ${state.active ? 'bg-red-500 animate-pulse' : 'bg-gray-300'}`} />
-          <h2 className="text-base font-semibold text-brand-deep">{t(getSceneTitleKey(quickMode ? QUICK_MODE_VALUE : meetingScene))}</h2>
-          <span className="text-xs text-brand/60 font-mono tabular-nums">{recordingLabel}</span>
-          {state.active && state.activeAsrModelId && (
-            <span className="hidden lg:inline-flex px-2 py-0.5 text-[10px] font-medium text-brand/80 bg-brand-mint/15 border border-brand-mint/40 rounded-full">
-              ASR: {state.activeAsrModelId}
-            </span>
-          )}
-          {state.active && state.asrFallback && (
-            <span
-              className="hidden lg:inline-flex px-2 py-0.5 text-[10px] font-medium text-amber-700 bg-amber-100 border border-amber-300 rounded-full"
-              title="已回退非流式模型，实时分段可能不可用；可下载流式 ASR 模型恢复实时分段"
-            >
-              已回退非流式模型
-            </span>
-          )}
+      {/* 顶部工具栏（瘦身：仅状态点 + 标题 + 计时 + 返回主页） */}
+      <header className="flex items-center justify-between gap-3 px-5 py-3 border-b border-gray-200/70 bg-white/60 backdrop-blur-xl">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${state.active ? 'bg-red-500 animate-pulse' : 'bg-gray-300'}`} />
+          <h2 className="text-base font-semibold text-brand-deep truncate">{t(getSceneTitleKey(quickMode ? QUICK_MODE_VALUE : meetingScene))}</h2>
+          <span className="text-xs text-brand/60 font-mono tabular-nums shrink-0">{recordingLabel}</span>
         </div>
-
-        <div className="flex items-center gap-2 ml-4">
-          <label className="text-xs text-brand/70">{t('meeting.scenes.label')}</label>
-          <div className="relative">
-            <select
-              value={quickMode ? QUICK_MODE_VALUE : meetingScene}
-              disabled={state.active}
-              onChange={(e) => handleSceneModeChange(e.target.value as MeetingSceneMode)}
-              className="appearance-none px-8 py-1.5 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
-            >
-              <option value={QUICK_MODE_VALUE}>{t('meeting.scenes.quick')}</option>
-              {MEETING_SCENES.map((s) => (
-                <option key={s.value} value={s.value}>{t(`meeting.scenes.${s.value}`)}</option>
-              ))}
-            </select>
-            <svg className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-brand/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </div>
-
-          <label className="text-xs text-brand/70">目标语言</label>
-          <div className="relative">
-            <select
-              value={targetLanguage}
-              disabled={state.active}
-              onChange={(e) => {
-                const v = e.target.value;
-                setTargetLanguage(v);
-                persistConfig({ targetLanguage: v, saveAudio });
-              }}
-              className="appearance-none px-8 py-1.5 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
-            >
-              {LANGUAGE_OPTIONS.map((o) => (
-                <option key={o.code} value={o.code}>{o.label}</option>
-              ))}
-            </select>
-            <svg className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-brand/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </div>
-
-          <button
-            type="button"
-            role="switch"
-            aria-checked={saveAudio}
-            disabled={state.active}
-            onClick={() => {
-              const v = !saveAudio;
-              setSaveAudio(v);
-              persistConfig({ targetLanguage, saveAudio: v });
-            }}
-            className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${saveAudio ? 'bg-brand-mint' : 'bg-gray-200'}`}
-          >
-            <span
-              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${saveAudio ? 'translate-x-[16px]' : 'translate-x-[1px]'}`}
-            />
-          </button>
-          <span className="text-xs text-brand/70 ml-1.5">保存同传音频（默认关闭）</span>
-
-          <InputSourceSelector compact />
-
-          <label className="text-xs text-brand/70 ml-3">ASR 模型</label>
-          <div className="relative">
-            <select
-              value={meetingAsrModelId}
-              onChange={(e) => handleAsrModelChange(e.target.value)}
-              className="appearance-none px-8 py-1.5 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg max-w-[240px] focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent transition-all duration-200"
-            >
-              {asrModels
-                .filter((m) => m.downloaded || m.preset.id === meetingAsrModelId)
-                .map((m) => (
-                  <option key={m.preset.id} value={m.preset.id}>
-                    {m.preset.name}
-                    {m.preset.supportsStreaming ? '（流式）' : '（非流式）'}
-                    {m.downloaded ? ' · 已下载' : ' · 未下载（当前选中）'}
-                  </option>
-                ))}
-            </select>
-            <svg className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-brand/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </div>
-        </div>
-
-        <div className="flex-1" />
-
         <button
           onClick={onClose}
-          className="px-3 py-1.5 text-xs text-brand/70 bg-white/60 border border-gray-200 rounded-lg hover:bg-white/90 hover:text-brand/90 transition-colors"
+          className="px-3 py-1.5 text-xs text-brand/70 bg-white/60 border border-gray-200 rounded-lg hover:bg-white/90 hover:text-brand/90 transition-colors shrink-0"
         >
           {state.active ? '返回主页（同传进行中，悬浮窗保持显示）' : '返回主页'}
         </button>
@@ -1133,6 +1034,98 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
 
       {activeTab === 'meeting' ? (
         <>
+          {/* 独立设置条：场景 / 目标语言 / 保存音频 / ASR 模型 / 输入源 */}
+          <div className="flex flex-wrap items-center gap-4 px-5 pt-4">
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-brand/70">{t('meeting.scenes.label')}</label>
+              <div className="relative">
+                <select
+                  value={quickMode ? QUICK_MODE_VALUE : meetingScene}
+                  disabled={state.active}
+                  onChange={(e) => handleSceneModeChange(e.target.value as MeetingSceneMode)}
+                  className="appearance-none px-8 py-1.5 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
+                >
+                  <option value={QUICK_MODE_VALUE}>{t('meeting.scenes.quick')}</option>
+                  {MEETING_SCENES.map((s) => (
+                    <option key={s.value} value={s.value}>{t(`meeting.scenes.${s.value}`)}</option>
+                  ))}
+                </select>
+                <svg className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-brand/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-brand/70">目标语言</label>
+              <div className="relative">
+                <select
+                  value={targetLanguage}
+                  disabled={state.active}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setTargetLanguage(v);
+                    persistConfig({ targetLanguage: v, saveAudio });
+                  }}
+                  className="appearance-none px-8 py-1.5 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
+                >
+                  {LANGUAGE_OPTIONS.map((o) => (
+                    <option key={o.code} value={o.code}>{o.label}</option>
+                  ))}
+                </select>
+                <svg className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-brand/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-brand/70">保存同传音频</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={saveAudio}
+                disabled={state.active}
+                onClick={() => {
+                  const v = !saveAudio;
+                  setSaveAudio(v);
+                  persistConfig({ targetLanguage, saveAudio: v });
+                }}
+                className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${saveAudio ? 'bg-brand-mint' : 'bg-gray-200'}`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${saveAudio ? 'translate-x-[16px]' : 'translate-x-[1px]'}`}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-brand/70">ASR 模型</label>
+              <div className="relative">
+                <select
+                  value={meetingAsrModelId}
+                  onChange={(e) => handleAsrModelChange(e.target.value)}
+                  className="appearance-none px-8 py-1.5 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg max-w-[240px] focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent transition-all duration-200"
+                >
+                  {asrModels
+                    .filter((m) => m.downloaded || m.preset.id === meetingAsrModelId)
+                    .map((m) => (
+                      <option key={m.preset.id} value={m.preset.id}>
+                        {m.preset.name}
+                        {m.preset.supportsStreaming ? '（流式）' : '（非流式）'}
+                        {m.downloaded ? ' · 已下载' : ' · 未下载（当前选中）'}
+                      </option>
+                    ))}
+                </select>
+                <svg className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-brand/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
+            </div>
+
+            <InputSourceSelector compact />
+          </div>
+
           {/* 流式 ASR 建议小字提示 */}
           <p className="px-5 pt-3 pb-1 text-[11px] text-brand/50 leading-relaxed">
             推荐使用流式 ASR 模型（如 nemotron-3.5-asr-streaming-0.6b），可实现实时分段同传；非流式模型（如 Qwen3-ASR）只能整段转写、无实时分段
@@ -1245,8 +1238,8 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
         </section>
       </main>
 
-          {/* 底部操作区：整条容器四角圆角 */}
-          <footer className="px-5 py-4 border border-gray-200 bg-white flex flex-wrap items-center gap-4 rounded-2xl mx-3 mb-3">
+          {/* 底部操作区：整条容器四角圆角，与内容区间距拉开 */}
+          <footer className="px-5 py-4 border border-gray-200 bg-white flex flex-wrap items-center gap-3 rounded-2xl mx-4 mb-4">
             {!state.active ? (
               <button
                 onClick={handleStart}

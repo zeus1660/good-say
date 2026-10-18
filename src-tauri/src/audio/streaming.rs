@@ -31,6 +31,32 @@ use transcribe_cpp::{CommitPolicy, StreamOptions, StreamText};
 use crate::audio::StreamCmd;
 use crate::model_manager::{LoadedModel, ModelManager};
 
+/// 转写轨标识（方案 C：双引擎双轨独立转写）
+///
+/// 双轨模式下 mic / system 各自独立 worker + 独立模型实例并行转写，
+/// 事件携带 source 区分来源；单轨模式（mixed 混音等）标记为 Single，
+/// 事件 source 由调用方按实际输入源标记（mic / system / mixed）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrackSource {
+    /// 麦克风轨（独立 worker）
+    Mic,
+    /// 系统声音轨（独立 worker）
+    System,
+    /// 单轨模式（mixed 混音原逻辑，复用单 worker）
+    Single,
+}
+
+impl TrackSource {
+    /// 事件中携带的 source 标识
+    pub fn tag(&self) -> &'static str {
+        match self {
+            TrackSource::Mic => "mic",
+            TrackSource::System => "system",
+            TrackSource::Single => "single",
+        }
+    }
+}
+
 /// 会议 meeting-segment 广播最小间隔（毫秒）
 ///
 /// tentative 变化也触发广播后，若不节流，每个音频帧都会触发前端重译/重渲染。
@@ -57,6 +83,8 @@ pub struct StreamingTextEvent {
     pub delta: String,
     /// Whether this is the final result
     pub is_final: bool,
+    /// 来源轨标识：mic / system / mixed（方案 C 双轨透传，前端按轨择优展示）
+    pub source: String,
 }
 
 /// Event payload for streaming errors
@@ -92,6 +120,13 @@ pub struct MeetingSegmentEvent {
     pub start_ms: u64,
     /// 结束时间（毫秒；流式模型无 VAD 时间戳，置 0）
     pub end_ms: u64,
+    /// 来源轨标识：mic / system / mixed（方案 C；旧事件缺省视为 mixed 单轨）
+    #[serde(default = "default_source")]
+    pub source: String,
+}
+
+fn default_source() -> String {
+    "mixed".to_string()
 }
 
 /// 按句子边界切分文本：返回 (完整句子列表, 未闭合尾部)。
@@ -153,6 +188,8 @@ pub fn run_stream_worker(
     app_handle: AppHandle,
     scene_id: String,
     stream_active: Arc<AtomicBool>,
+    track: TrackSource,
+    source_tag: &'static str,
 ) {
     // 【诊断日志】记录锁获取时间
     let lock_start = std::time::Instant::now();
@@ -174,8 +211,16 @@ pub fn run_stream_worker(
             }
         };
 
-        // 获取模型（返回 Arc<LoadedModel>）
-        let model = match manager.get_or_load_model(&scene_id) {
+        // 获取模型（返回 Arc<LoadedModel>）：
+        // 方案 C 双轨：mic / system 各自加载独立模型实例（C1 双实例真并行）；
+        // 单轨：复用原有 get_or_load_model 共享模型。
+        let model = match track {
+            TrackSource::Mic | TrackSource::System => {
+                manager.get_or_load_dual_model(track.tag())
+            }
+            TrackSource::Single => manager.get_or_load_model(&scene_id),
+        };
+        let model = match model {
             Ok(m) => m,
             Err(e) => {
                 error!("[StreamingWorker] Failed to load model: {}", e);
@@ -206,12 +251,12 @@ pub fn run_stream_worker(
         };
         loaded_model.backend.with_stream_options(options, |stream| {
             stream_active.store(true, Ordering::Relaxed);
-            run_stream_loop(stream, &app_handle, &scene_id, &rx, &stream_active);
+            run_stream_loop(stream, &app_handle, &scene_id, &rx, &stream_active, source_tag);
         })
     } else {
         loaded_model.backend.with_stream(|stream| {
             stream_active.store(true, Ordering::Relaxed);
-            run_stream_loop(stream, &app_handle, &scene_id, &rx, &stream_active);
+            run_stream_loop(stream, &app_handle, &scene_id, &rx, &stream_active, source_tag);
         })
     };
 
@@ -239,6 +284,7 @@ fn run_stream_loop(
     scene_id: &str,
     rx: &mpsc::Receiver<StreamCmd>,
     stream_active: &AtomicBool,
+    source_tag: &'static str,
 ) {
     info!("[StreamingWorker] Stream started for scene: {}", scene_id);
 
@@ -285,8 +331,8 @@ fn run_stream_loop(
 
                         // 只在文本变化时打印日志和发送事件
                         if text_changed {
-                            // 发送事件到前端
-                            emit_streaming_text(app_handle, &text, false);
+                        // 发送事件到前端
+                            emit_streaming_text(app_handle, &text, false, source_tag);
 
                             // 【会议模式修复】流式通道向主窗口广播 meeting-segment，
                             // 与 capture.rs 非流式 Final 分支的事件协议保持一致。
@@ -319,6 +365,7 @@ fn run_stream_loop(
                                         text: s.clone(),
                                         start_ms: last_segment_end_ms,
                                         end_ms,
+                                        source: source_tag.to_string(),
                                     };
                                     let _ = app_handle.emit("meeting-segment", &ev);
                                     last_segment_end_ms = end_ms;
@@ -344,6 +391,7 @@ fn run_stream_loop(
                                             text: tail_text,
                                             start_ms: last_segment_end_ms,
                                             end_ms,
+                                            source: source_tag.to_string(),
                                         };
                                         let _ = app_handle.emit("meeting-segment", &ev);
                                         last_segment_end_ms = end_ms;
@@ -391,6 +439,7 @@ fn run_stream_loop(
                                     text: s.clone(),
                                     start_ms: last_segment_end_ms,
                                     end_ms,
+                                    source: source_tag.to_string(),
                                 };
                                 let _ = app_handle.emit("meeting-segment", &ev);
                                 last_segment_end_ms = end_ms;
@@ -403,6 +452,7 @@ fn run_stream_loop(
                                     text: tail_text,
                                     start_ms: last_segment_end_ms,
                                     end_ms: session_start.elapsed().as_millis() as u64,
+                                    source: source_tag.to_string(),
                                 };
                                 let _ = app_handle.emit("meeting-segment", &ev);
                             }
@@ -463,17 +513,18 @@ pub fn drain_until_finalize(rx: mpsc::Receiver<StreamCmd>) {
 /// * `app_handle` - Tauri AppHandle
 /// * `text` - StreamText（包含 committed 和 tentative）
 /// * `is_final` - 是否是最终结果
-pub fn emit_streaming_text(app_handle: &AppHandle, text: &StreamText, is_final: bool) {
+pub fn emit_streaming_text(app_handle: &AppHandle, text: &StreamText, is_final: bool, source_tag: &'static str) {
     let display_text = format!("{}{}", text.committed, text.tentative);
     debug!(
-        "[StreamingWorker] emit_streaming_text: display_text.len()={}, committed.len()={}, tentative.len()={}, is_final={}",
-        display_text.len(), text.committed.len(), text.tentative.len(), is_final
+        "[StreamingWorker] emit_streaming_text: display_text.len()={}, committed.len()={}, tentative.len()={}, is_final={}, source={}",
+        display_text.len(), text.committed.len(), text.tentative.len(), is_final, source_tag
     );
 
     let event = StreamingTextEvent {
         display_text: display_text.clone(),
         delta: text.tentative.clone(),
         is_final,
+        source: source_tag.to_string(),
     };
 
     // 使用 emit_to() 发送到 float-panel 窗口（与分段转录保持一致）
@@ -702,6 +753,8 @@ impl StreamingTranscription {
             display_text,
             delta,
             is_final,
+            // 单轨转录实例不区分轨，沿用既有 mixed 标记
+            source: "mixed".to_string(),
         };
 
         if let Err(e) = self.app_handle.emit("streaming-text-update", event) {

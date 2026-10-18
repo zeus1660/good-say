@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use super::input_source::{InputSource, MixWeights};
 use super::aec::NlmsAec;
 use super::stream_router::{StreamCmd, StreamRouter};
-use super::streaming::{run_stream_worker, StreamingTextEvent};
+use super::streaming::{run_stream_worker, StreamingTextEvent, TrackSource};
 use super::{
     SensitivityLevel, SileroVad, SmoothedVad, VadFrame, VoiceActivityDetector, WHISPER_SAMPLE_RATE,
 };
@@ -69,6 +69,8 @@ struct StreamingPartialEvent {
     start_ms: u64,
     /// 结束时间（毫秒）
     end_ms: u64,
+    /// 来源轨标识：mic / system / mixed（方案 C；单轨分段模式按当前输入源标记）
+    source: String,
 }
 
 /// Final 识别结果事件
@@ -85,6 +87,8 @@ struct StreamingFinalEvent {
     start_ms: u64,
     /// 结束时间（毫秒）
     end_ms: u64,
+    /// 来源轨标识：mic / system / mixed（方案 C；单轨分段模式按当前输入源标记）
+    source: String,
 }
 
 /// 识别任务类型
@@ -108,6 +112,8 @@ struct RecognitionTask {
     start_ms: u64,
     /// 结束时间（毫秒）
     end_ms: u64,
+    /// 来源轨标识：mic / system / mixed（方案 C 透传）
+    source: String,
 }
 
 /// 识别结果
@@ -124,6 +130,17 @@ struct RecognitionResult {
     start_ms: u64,
     /// 结束时间（毫秒）
     end_ms: u64,
+    /// 来源轨标识：mic / system / mixed（方案 C 透传）
+    source: String,
+}
+
+/// 输入源 → 事件 source 标识（单轨分段模式按当前输入源标记；双轨由 streaming.rs 按轨标记）
+fn source_tag_of(input_source: InputSource) -> &'static str {
+    match input_source {
+        InputSource::Mic => "mic",
+        InputSource::System => "system",
+        InputSource::Mixed => "mixed",
+    }
 }
 
 /// 待处理的识别任务队列
@@ -211,6 +228,7 @@ enum Cmd {
     SetStreamingMode(bool),
     SetInputSource(InputSource),
     SetMixWeights(f32, f32), // (system, mic)
+    SetDualTrack(bool),      // 方案 C：双引擎双轨独立转写开关
 }
 
 /// Audio chunk from the capture callback
@@ -518,6 +536,17 @@ impl AudioCapture {
         self.input_source
     }
 
+    /// 设置双引擎双轨独立转写开关（方案 C）
+    ///
+    /// 开启后 mixed 模式将同时启动 mic / system 两条独立转写轨
+    /// （各自独立 worker + 独立模型实例），由前端按 B 策略合并展示。
+    pub fn set_dual_track(&self, enabled: bool) -> Result<()> {
+        if let Some(tx) = &self.cmd_tx {
+            let _ = tx.send(Cmd::SetDualTrack(enabled));
+        }
+        Ok(())
+    }
+
     /// 根据当前输入源启停系统声音采集（幂等）
     fn apply_system_capture_for_source(&self) -> Result<(), String> {
         #[cfg(target_os = "macos")]
@@ -668,6 +697,16 @@ fn run_consumer(
     let mut stream_router: Option<Arc<StreamRouter>> = None;
     let mut stream_active: Arc<AtomicBool>;
     let mut stream_worker_handle: Option<std::thread::JoinHandle<()>> = None;
+    // 方案 C 双引擎双轨状态（mic / system 各自独立 router + worker + active）
+    let mut mic_stream_router: Option<Arc<StreamRouter>> = None;
+    let mut mic_stream_active: Option<Arc<AtomicBool>> = None;
+    let mut mic_stream_worker: Option<std::thread::JoinHandle<()>> = None;
+    let mut sys_stream_router: Option<Arc<StreamRouter>> = None;
+    let mut sys_stream_active: Option<Arc<AtomicBool>> = None;
+    let mut sys_stream_worker: Option<std::thread::JoinHandle<()>> = None;
+    // 双轨开关（由 set_dual_track 命令下发；当前录音是否实际运行双轨）
+    let mut dual_track = false;
+    let mut dual_track_active = false;
     let mut streaming_mode = false;
     let mut use_streaming_channel = false; // 是否使用流式通道（基于模型能力）
     let mut segment_buffer = Vec::<f32>::new(); // Current segment being collected
@@ -746,6 +785,7 @@ fn run_consumer(
         let kind = task.kind;
         let start_ms = task.start_ms;
         let end_ms = task.end_ms;
+        let source = task.source.clone();
         let samples = task.samples;
         let audio_ms = (samples.len() / 16) as u64;
 
@@ -804,6 +844,7 @@ fn run_consumer(
                 text,
                 start_ms,
                 end_ms,
+                source,
             };
 
             if tx.send(result).is_err() {
@@ -911,6 +952,9 @@ fn run_consumer(
         // Process audio frames through VAD
         for raw in pending_raw {
             frame_resampler.push(&raw, &mut |frame: &[f32]| {
+                // 方案 C 双轨：mic / system 独立缓冲（mixed+双轨时填充，否则为空）
+                let mut mic_buf: Vec<f32> = Vec::new();
+                let mut sys_buf: Vec<f32> = Vec::new();
                 // 混合模式：麦克风帧先过 AEC（参考=系统轨）消除扬声器回授，再与系统声音加权混音
                 let mixed_buf: Vec<f32>;
                 let frame: &[f32] = if input_source == InputSource::Mixed && recording {
@@ -918,6 +962,10 @@ fn run_consumer(
                     let (w_sys, w_mic) = mix_weights.normalized();
                     let mut aec_out: Vec<f32> = Vec::with_capacity(frame.len());
                     aec.process(frame, &sys, &mut aec_out);
+                    // 双轨独立转写：mic 轨 = AEC 去回授后的麦克风信号，
+                    // system 轨 = 系统声音原始信号（两轨均不再混音，各自独立转写）
+                    mic_buf = aec_out.clone();
+                    sys_buf = sys.clone();
                     mixed_buf = aec_out
                         .iter()
                         .zip(sys.iter())
@@ -943,6 +991,19 @@ fn run_consumer(
                     // 输入到 StreamRouter（所有帧都发送，包括静音帧）
                     if let Some(ref router) = stream_router {
                         router.feed(frame);
+                    }
+                    // 方案 C 双轨：独立 mic / system 轨各自 feed 独立 router
+                    if dual_track_active {
+                        if let Some(ref r) = mic_stream_router {
+                            if !mic_buf.is_empty() {
+                                r.feed(&mic_buf);
+                            }
+                        }
+                        if let Some(ref r) = sys_stream_router {
+                            if !sys_buf.is_empty() {
+                                r.feed(&sys_buf);
+                            }
+                        }
                     }
                 } else if streaming_mode && recording {
                     // 分段模式：现有逻辑（完全保持不变）
@@ -983,6 +1044,7 @@ fn run_consumer(
                                 version: recognition_version,
                                 start_ms: samples_to_ms(speech_start_sample),
                                 end_ms: samples_to_ms(total_samples_processed),
+                                source: source_tag_of(input_source).to_string(),
                             };
 
                             // 放入队列（同 index 替换，队列满时替换尾部）
@@ -1027,6 +1089,7 @@ fn run_consumer(
                                     version: recognition_version,
                                     start_ms: samples_to_ms(speech_start_sample),
                                     end_ms: samples_to_ms(total_samples_processed),
+                                    source: source_tag_of(input_source).to_string(),
                                 };
 
                                 // 放入队列
@@ -1070,6 +1133,7 @@ fn run_consumer(
                                 version: recognition_version,
                                 start_ms: samples_to_ms(speech_start_sample),
                                 end_ms: samples_to_ms(total_samples_processed),
+                                source: source_tag_of(input_source).to_string(),
                             };
 
                             // 放入队列
@@ -1129,6 +1193,7 @@ fn run_consumer(
                         text: recognition.text.clone(),
                         start_ms: recognition.start_ms,
                         end_ms: recognition.end_ms,
+                        source: recognition.source.clone(),
                     };
                     let _ = app_handle.emit_to("float-panel", "streaming-partial-update", &event);
                     log::debug!("[Partial/Final] Partial result: index={}, version={}, text={}",
@@ -1142,6 +1207,7 @@ fn run_consumer(
                         text: recognition.text.clone(),
                         start_ms: recognition.start_ms,
                         end_ms: recognition.end_ms,
+                        source: recognition.source.clone(),
                     };
                     let _ = app_handle.emit_to("float-panel", "streaming-final-update", &event);
                     // 【会议模式】广播到全局，供 meeting.rs 累积分段
@@ -1254,45 +1320,127 @@ fn run_consumer(
                                     if use_streaming_channel {
                                         log::info!("[Capture] Model supports streaming, will use streaming channel");
 
-                                        // 创建 StreamRouter
-                                        let router = Arc::new(StreamRouter::new());
-                                        let rx = router.open();
+                                        // 方案 C 双引擎双轨：mixed 输入源 + 双轨开关 → 启动
+                                        // mic / system 两个独立 worker（各自独立模型实例真并行）
+                                        if dual_track && input_source == InputSource::Mixed {
+                                            dual_track_active = true;
+                                            stream_router = None;
+                                            stream_active = Arc::new(AtomicBool::new(false)); // 双轨不使用单轨 active（占位）
 
-                                        // 获取 model_manager 的 Arc<Mutex> 引用
-                                        let model_manager_arc = {
-                                            if let Some(services) =
-                                                app_handle.try_state::<crate::config::AppServices>()
-                                            {
-                                                services.model_manager.clone()
-                                            } else {
-                                                log::error!("[Capture] AppServices not available for streaming");
-                                                use_streaming_channel = false;
-                                                continue;
-                                            }
-                                        };
+                                            // 获取 model_manager 的 Arc<Mutex> 引用
+                                            let model_manager_arc = {
+                                                if let Some(services) =
+                                                    app_handle.try_state::<crate::config::AppServices>()
+                                                {
+                                                    services.model_manager.clone()
+                                                } else {
+                                                    log::error!("[Capture] AppServices not available for dual-track streaming");
+                                                    dual_track_active = false;
+                                                    use_streaming_channel = false;
+                                                    continue;
+                                                }
+                                            };
 
-                                        // 启动 worker 线程
-                                        stream_active = Arc::new(AtomicBool::new(false));
-                                        let worker = std::thread::spawn({
-                                            let model_manager = model_manager_arc;
-                                            let app_handle = app_handle.clone();
-                                            let scene_id = scene_id.clone();
-                                            let stream_active = stream_active.clone();
-                                            move || {
-                                                run_stream_worker(
-                                                    model_manager,
-                                                    rx,
-                                                    app_handle,
-                                                    scene_id,
-                                                    stream_active,
-                                                );
-                                            }
-                                        });
+                                            // === mic 轨 worker ===
+                                            let mic_router = Arc::new(StreamRouter::new());
+                                            let mic_rx = mic_router.open();
+                                            mic_stream_active = Some(Arc::new(AtomicBool::new(false)));
+                                            let mic_worker = std::thread::spawn({
+                                                let model_manager = model_manager_arc.clone();
+                                                let app_handle = app_handle.clone();
+                                                let scene_id = scene_id.clone();
+                                                let stream_active =
+                                                    mic_stream_active.as_ref().unwrap().clone();
+                                                move || {
+                                                    run_stream_worker(
+                                                        model_manager,
+                                                        mic_rx,
+                                                        app_handle,
+                                                        scene_id,
+                                                        stream_active,
+                                                        TrackSource::Mic,
+                                                        "mic",
+                                                    );
+                                                }
+                                            });
+                                            mic_stream_router = Some(mic_router);
+                                            mic_stream_worker = Some(mic_worker);
 
-                                        stream_router = Some(router.clone());
-                                        stream_worker_handle = Some(worker);
-                                        log::info!("[Capture] StreamRouter created and worker thread started for scene: {}",
-                                            scene_id);
+                                            // === system 轨 worker ===
+                                            let sys_router = Arc::new(StreamRouter::new());
+                                            let sys_rx = sys_router.open();
+                                            sys_stream_active = Some(Arc::new(AtomicBool::new(false)));
+                                            let sys_worker = std::thread::spawn({
+                                                let model_manager = model_manager_arc.clone();
+                                                let app_handle = app_handle.clone();
+                                                let scene_id = scene_id.clone();
+                                                let stream_active =
+                                                    sys_stream_active.as_ref().unwrap().clone();
+                                                move || {
+                                                    run_stream_worker(
+                                                        model_manager,
+                                                        sys_rx,
+                                                        app_handle,
+                                                        scene_id,
+                                                        stream_active,
+                                                        TrackSource::System,
+                                                        "system",
+                                                    );
+                                                }
+                                            });
+                                            sys_stream_router = Some(sys_router);
+                                            sys_stream_worker = Some(sys_worker);
+
+                                            log::info!("[Capture] Dual-track streaming started (mic + system) for scene: {}",
+                                                scene_id);
+                                        } else {
+                                            // 创建 StreamRouter
+                                            let router = Arc::new(StreamRouter::new());
+                                            let rx = router.open();
+
+                                            // 获取 model_manager 的 Arc<Mutex> 引用
+                                            let model_manager_arc = {
+                                                if let Some(services) =
+                                                    app_handle.try_state::<crate::config::AppServices>()
+                                                {
+                                                    services.model_manager.clone()
+                                                } else {
+                                                    log::error!("[Capture] AppServices not available for streaming");
+                                                    use_streaming_channel = false;
+                                                    continue;
+                                                }
+                                            };
+
+                                            // 启动 worker 线程（单轨：source 按当前输入源标记）
+                                            stream_active = Arc::new(AtomicBool::new(false));
+                                            let source_tag = match input_source {
+                                                InputSource::Mic => "mic",
+                                                InputSource::System => "system",
+                                                InputSource::Mixed => "mixed",
+                                            };
+                                            let worker = std::thread::spawn({
+                                                let model_manager = model_manager_arc;
+                                                let app_handle = app_handle.clone();
+                                                let scene_id = scene_id.clone();
+                                                let stream_active = stream_active.clone();
+                                                move || {
+                                                    run_stream_worker(
+                                                        model_manager,
+                                                        rx,
+                                                        app_handle,
+                                                        scene_id,
+                                                        stream_active,
+                                                        TrackSource::Single,
+                                                        source_tag,
+                                                    );
+                                                }
+                                            });
+
+                                            stream_router = Some(router.clone());
+                                            stream_worker_handle = Some(worker);
+                                            log::info!("[Capture] StreamRouter created and worker thread started for scene: {}",
+                                                scene_id);
+                                        }
                                     } else {
                                         log::info!("[Capture] Model does not support streaming, using segmented channel");
                                         stream_router = None;
@@ -1328,6 +1476,63 @@ fn run_consumer(
                     // 流式转录模式停止处理
                     if use_streaming_channel {
                         log::info!("[Capture] Stopping streaming transcription session");
+
+                        // 方案 C 双轨：mic / system 各自 Finalize 并等待最终结果
+                        if dual_track_active {
+                            let mut mic_final: Option<String> = None;
+                            let mut sys_final: Option<String> = None;
+
+                            if let Some(ref router) = mic_stream_router {
+                                if let Some(tx) = router.take() {
+                                    let (finalize_reply, finalize_rx) = mpsc::channel();
+                                    let _ = tx.send(StreamCmd::Finalize(finalize_reply));
+                                    match finalize_rx.recv_timeout(Duration::from_secs(30)) {
+                                        Ok(Some(text)) => {
+                                            log::info!("[Capture] Mic track finalized with text: {} chars", text.chars().count());
+                                            mic_final = Some(text);
+                                        }
+                                        Ok(None) => {
+                                            log::warn!("[Capture] Mic stream returned None");
+                                        }
+                                        Err(e) => {
+                                            log::error!("[Capture] Mic stream finalize timeout: {}", e);
+                                        }
+                                    }
+                                }
+                            }
+
+                            if let Some(ref router) = sys_stream_router {
+                                if let Some(tx) = router.take() {
+                                    let (finalize_reply, finalize_rx) = mpsc::channel();
+                                    let _ = tx.send(StreamCmd::Finalize(finalize_reply));
+                                    match finalize_rx.recv_timeout(Duration::from_secs(30)) {
+                                        Ok(Some(text)) => {
+                                            log::info!("[Capture] System track finalized with text: {} chars", text.chars().count());
+                                            sys_final = Some(text);
+                                        }
+                                        Ok(None) => {
+                                            log::warn!("[Capture] System stream returned None");
+                                        }
+                                        Err(e) => {
+                                            log::error!("[Capture] System stream finalize timeout: {}", e);
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 更新 preview_text：B 策略主导择优（mic 优先，mic 空才用 system）
+                            let mic_text = mic_final.as_ref().filter(|t| !t.is_empty());
+                            let preview = mic_text
+                                .or(sys_final.as_ref().filter(|t| !t.is_empty()))
+                                .cloned()
+                                .unwrap_or_default();
+                            if let Some(state) = app_handle.try_state::<crate::AppState>() {
+                                if let Ok(mut p) = state.preview_text.lock() {
+                                    *p = preview.clone();
+                                    log::info!("[Capture] Updated preview_text to {} chars (dual-track B strategy)", preview.chars().count());
+                                }
+                            }
+                        }
 
                         // 发送 Finalize 命令并等待最终结果
                         if let Some(ref router) = stream_router {
@@ -1376,6 +1581,24 @@ fn run_consumer(
                             log::info!("[Capture] Stream worker thread joined");
                         }
 
+                        // 方案 C 双轨：join mic / system 两个 worker 并清理状态
+                        if dual_track_active {
+                            if let Some(handle) = mic_stream_worker.take() {
+                                let _ = handle.join();
+                                log::info!("[Capture] Mic track worker thread joined");
+                            }
+                            if let Some(handle) = sys_stream_worker.take() {
+                                let _ = handle.join();
+                                log::info!("[Capture] System track worker thread joined");
+                            }
+                            mic_stream_router = None;
+                            sys_stream_router = None;
+                            mic_stream_active = None;
+                            sys_stream_active = None;
+                            dual_track_active = false;
+                            log::info!("[Capture] Dual-track state cleaned");
+                        }
+
                         // 清理状态
                         stream_router = None;
 
@@ -1416,6 +1639,7 @@ fn run_consumer(
                                 version: recognition_version,
                                 start_ms: samples_to_ms(speech_start_sample),
                                 end_ms: samples_to_ms(total_samples_processed),
+                                source: source_tag_of(input_source).to_string(),
                             };
 
                             pending_queue.push(task);
@@ -1450,6 +1674,7 @@ fn run_consumer(
                                             text: recognition.text.clone(),
                                             start_ms: recognition.start_ms,
                                             end_ms: recognition.end_ms,
+                                            source: recognition.source.clone(),
                                         };
                                         let _ = app_handle.emit_to("float-panel", "streaming-partial-update", &event);
                                     }
@@ -1460,6 +1685,7 @@ fn run_consumer(
                                             text: recognition.text.clone(),
                                             start_ms: recognition.start_ms,
                                             end_ms: recognition.end_ms,
+                                            source: recognition.source.clone(),
                                         };
                                         let _ = app_handle.emit_to("float-panel", "streaming-final-update", &event);
                                         // 【会议模式】广播到全局，供 meeting.rs 累积分段
@@ -1627,6 +1853,36 @@ fn run_consumer(
 
                     // 清理流式转录路由器
                     if use_streaming_channel {
+                        // 方案 C 双轨：取消 mic / system 两个 worker
+                        if dual_track_active {
+                            if let Some(ref router) = mic_stream_router {
+                                if let Some(tx) = router.take() {
+                                    let _ = tx.send(StreamCmd::Cancel);
+                                    log::info!("[Capture] Cancel: sent Cancel to mic track router");
+                                }
+                            }
+                            if let Some(handle) = mic_stream_worker.take() {
+                                let _ = handle.join();
+                                log::info!("[Capture] Cancel: mic track worker joined");
+                            }
+                            if let Some(ref router) = sys_stream_router {
+                                if let Some(tx) = router.take() {
+                                    let _ = tx.send(StreamCmd::Cancel);
+                                    log::info!("[Capture] Cancel: sent Cancel to system track router");
+                                }
+                            }
+                            if let Some(handle) = sys_stream_worker.take() {
+                                let _ = handle.join();
+                                log::info!("[Capture] Cancel: system track worker joined");
+                            }
+                            mic_stream_router = None;
+                            sys_stream_router = None;
+                            mic_stream_active = None;
+                            sys_stream_active = None;
+                            dual_track_active = false;
+                            log::info!("[Capture] Cancel: dual-track state cleared");
+                        }
+
                         // 发送 Cancel 命令到 worker（如果有）
                         if let Some(ref router) = stream_router {
                             if let Some(tx) = router.take() {
@@ -1659,6 +1915,11 @@ fn run_consumer(
                     // 切换输入源时清空待混音缓冲，避免旧源残留音频粘连
                     system_pending.clear();
                     log::info!("[Capture] Input source set to: {}", source.as_str());
+                }
+                Cmd::SetDualTrack(enabled) => {
+                    dual_track = enabled;
+                    // 双轨开关在下次 Start 时生效（仅 mixed 输入源 + 流式模型可用）
+                    log::info!("[Capture] Dual-track mode set to: {}", enabled);
                 }
                 Cmd::SetMixWeights(sys_w, mic_w) => {
                     mix_weights = MixWeights {

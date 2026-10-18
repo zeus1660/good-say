@@ -40,6 +40,8 @@ export interface MeetingSegment {
   text: string;
   startMs: number;
   endMs: number;
+  /** 来源轨：mixed（单轨默认）/ mic（麦克风轨）/ system（系统声音轨） */
+  source: string;
 }
 
 /** 会议转写结果（Rust stop_meeting_recording 返回，serde 为 camelCase） */
@@ -56,12 +58,12 @@ export interface MeetingSessionState {
   active: boolean;
   /** 原文分段（按 segment_index 顺序） */
   segments: MeetingSegment[];
-  /** 分段译文：segment_index -> 译文 */
-  translations: Record<number, string>;
-  /** 正在流式翻译中的分段 index（用于 UI 流式动效） */
-  translating: number[];
-  /** 翻译失败（流式+非流式均失败）的分段 index，UI 提供点击重试 */
-  failed: number[];
+  /** 分段译文：segKey(source, segmentIndex) -> 译文（双轨下 mic/system 独立） */
+  translations: Record<string, string>;
+  /** 正在流式翻译中的分段 key（segKey(source, index)，用于 UI 流式动效） */
+  translating: string[];
+  /** 翻译失败（流式+非流式均失败）的分段 key，UI 提供点击重试 */
+  failed: string[];
   /** 会议实际使用的 ASR 模型全 ID（流式模型） */
   activeAsrModelId: string | null;
   /** 流式 ASR 模型不可用/切换失败，已回退当前模型 */
@@ -90,6 +92,25 @@ const LANGUAGE_NAMES: Record<string, string> = {
 const DEFAULT_TRANSLATE_PROMPT =
   '你是专业翻译，将用户提供的文本翻译成目标语言。只输出翻译结果，不附加任何说明。';
 
+/**
+ * 方案 C 双引擎双轨合并窗口（毫秒）。
+ * 与 Rust meeting.rs 的 800ms 时间窗对齐：同窗内 mic 轨文本优先（策略 B 主导择优）。
+ */
+const MERGE_WINDOW_MS = 800;
+
+/** 双轨合并：两段时间窗是否重叠（含 ±窗口容差） */
+function trackOverlaps(
+  a: { startMs: number; endMs: number },
+  b: { startMs: number; endMs: number },
+): boolean {
+  return b.startMs <= a.endMs + MERGE_WINDOW_MS && b.endMs >= a.startMs - MERGE_WINDOW_MS;
+}
+
+/** 分段唯一 key：双轨下 segmentIndex 可能跨轨重复（如 mic:3 与 system:3），以 source+index 定位 */
+export function segKey(source: string, index: number): string {
+  return `${source || 'mixed'}:${index}`;
+}
+
 function fmtClock(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(totalSec / 60);
@@ -117,7 +138,7 @@ class MeetingService {
   /** 每个分段当前的翻译代次（新版本到达时使旧翻译任务失效） */
   private translateGens = new Map<number, number>();
   /** 每个分段当前正在翻译的版本 key（避免同一版本重复触发） */
-  private activeTranslateKeys = new Map<number, string>();
+  private activeTranslateKeys = new Map<string, string>();
 
   /** 获取当前会话状态快照 */
   getState(): MeetingSessionState {
@@ -145,6 +166,52 @@ class MeetingService {
   }
 
   /**
+   * 方案 C 双引擎双轨：按策略 B「主导择优」合并分段。
+   * - 同一 source + 同一 segmentIndex：流式多次广播，覆盖旧文本
+   * - mic 新段：移除同窗（±800ms）system 段后加入
+   * - system 新段：同窗已有 mic 段则丢弃；否则加入
+   * - 单轨（mixed）：保持按 segmentIndex 覆盖/追加的原有逻辑
+   */
+  private upsertSegment(seg: MeetingSegment) {
+    const arr = this.state.segments;
+    const src = seg.source || 'mixed';
+
+    // 1) 同 source 同 index：流式多次广播，覆盖旧文本
+    const sameKeyIdx = arr.findIndex(
+      (s) => (s.source || 'mixed') === src && s.segmentIndex === seg.segmentIndex,
+    );
+    if (sameKeyIdx >= 0) {
+      arr[sameKeyIdx] = { ...seg };
+      return;
+    }
+
+    if (src === 'mic') {
+      // 2a) mic 新段：移除同窗 system 段后加入
+      const kept = arr.filter(
+        (s) => !(s.source === 'system' && trackOverlaps(s, seg)),
+      );
+      kept.push({ ...seg });
+      this.state.segments = kept;
+    } else if (src === 'system') {
+      // 2b) system 新段：同窗已有 mic 段则丢弃
+      const hasMic = arr.some(
+        (s) => s.source === 'mic' && trackOverlaps(s, seg),
+      );
+      if (!hasMic) {
+        arr.push({ ...seg });
+      }
+    } else {
+      // 单轨：按 segmentIndex 覆盖/追加
+      const sameIdx = arr.findIndex((s) => s.segmentIndex === seg.segmentIndex);
+      if (sameIdx >= 0) arr[sameIdx] = { ...seg };
+      else arr.push({ ...seg });
+    }
+    this.state.segments.sort(
+      (a, b) => a.startMs - b.startMs || a.segmentIndex - b.segmentIndex,
+    );
+  }
+
+  /**
    * 开始会议：先注册后端会话与前端事件监听，再启动 VAD 录音。
    * 试用计数豁免由后端 activation 逻辑处理（会议模式不计入试用）。
    */
@@ -167,24 +234,18 @@ class MeetingService {
         const seg = e.payload;
         if (!seg || typeof seg.text !== 'string') return;
         const idx = seg.segmentIndex;
-        const existing = this.state.segments.find((s) => s.segmentIndex === idx);
-        if (existing) {
-          // 同 index 新版本（version 递增）覆盖旧文本（当前段仍在定稿）
-          existing.text = seg.text;
-          existing.version = seg.version;
-        } else {
-          // 新 index：Final 落定，固定追加为历史段，永不覆盖
-          this.state.segments.push({
-            segmentIndex: idx,
-            version: seg.version,
-            text: seg.text,
-            startMs: seg.startMs,
-            endMs: seg.endMs,
-          });
-          this.state.segments.sort((a, b) => a.segmentIndex - b.segmentIndex);
-        }
+        const src = seg.source || 'mixed';
+        // 方案 C：双轨独立转写时按策略 B 合并；单轨沿用原有按 segmentIndex 覆盖逻辑
+        this.upsertSegment({
+          segmentIndex: idx,
+          version: seg.version,
+          text: seg.text,
+          startMs: seg.startMs,
+          endMs: seg.endMs,
+          source: src,
+        });
         this.emit();
-        this.streamTranslate(idx, seg.text, seg.version);
+        this.streamTranslate(segKey(src, idx), idx, seg.text, seg.version);
       });
 
       this.unlistenStarted = await listen<{ targetLanguage: string }>('meeting-started', () => {
@@ -247,20 +308,34 @@ class MeetingService {
       // 2. 停止后端会话并取权威分段
       const transcript = await invoke<MeetingTranscript>('stop_meeting_recording');
       if (transcript && Array.isArray(transcript.segments)) {
-        // 以后端累积结果为准；按 segmentIndex 去重（保留每条 index 最后一条），
-        // 防御历史版本/异常路径下同 index 重复段污染，避免渲染出重复原文/译文。
-        const byIndex = new Map<number, (typeof transcript.segments)[number]>();
+        // 以后端累积结果为准；双轨按 source+segmentIndex 去重（防御同 key 重复段），
+        // 再按策略 B 过滤：system 段与 mic 段同窗重叠时丢弃（mic 优先）。
+        const byKey = new Map<string, MeetingSegment>();
         for (const seg of transcript.segments) {
-          byIndex.set(seg.segmentIndex, seg);
+          const src = seg.source || 'mixed';
+          byKey.set(segKey(src, seg.segmentIndex), {
+            segmentIndex: seg.segmentIndex,
+            version: seg.version,
+            text: seg.text,
+            startMs: seg.startMs,
+            endMs: seg.endMs,
+            source: src,
+          });
         }
-        this.state.segments = [...byIndex.values()].map((s) => ({
-          segmentIndex: s.segmentIndex,
-          version: s.version,
-          text: s.text,
-          startMs: s.startMs,
-          endMs: s.endMs,
-        }));
-        this.state.segments.sort((a, b) => a.segmentIndex - b.segmentIndex);
+        const mergedList = [...byKey.values()].sort(
+          (a, b) => a.startMs - b.startMs || a.segmentIndex - b.segmentIndex,
+        );
+        const finalList: MeetingSegment[] = [];
+        for (const s of mergedList) {
+          if (
+            s.source === 'system' &&
+            finalList.some((x) => x.source === 'mic' && trackOverlaps(x, s))
+          ) {
+            continue;
+          }
+          finalList.push(s);
+        }
+        this.state.segments = finalList;
       }
 
       // 3. 清理前端监听与翻译任务
@@ -348,27 +423,30 @@ class MeetingService {
   /**
    * 分段到达立即翻译（P1 同传：去掉 P0 的 debounce）。
    * 复用 translate 提示词预设 + LLM 流式输出：
-   * - processTextStream 逐 delta 增量写入 translations[index]，UI 实时流式渲染
+   * - processTextStream 逐 delta 增量写入 translations[key]，UI 实时流式渲染
    * - 同一分段新版本到达时，旧翻译任务自动失效（代次检查）
    * - 流式失败时回退非流式 processText 再试一次
+   *
+   * @param key 分段唯一 key（segKey(source, index)，双轨下 mic/system 独立）
+   * @param index 分段序号（仅日志与展示用）
    */
-  private async streamTranslate(index: number, text: string, version: number) {
+  private async streamTranslate(key: string, index: number, text: string, version: number) {
     if (!text || !text.trim()) return;
 
     const gen = (this.translateGens.get(index) ?? 0) + 1;
     this.translateGens.set(index, gen);
 
-    const key = `${index}:${version}`;
-    if (this.activeTranslateKeys.get(index) === key) return; // 同一版本已在翻译
-    this.activeTranslateKeys.set(index, key);
+    const activeKey = `${key}:${version}`;
+    if (this.activeTranslateKeys.get(key) === activeKey) return; // 同一版本已在翻译
+    this.activeTranslateKeys.set(key, activeKey);
 
     // 新翻译开始：保留旧译文作占位（避免"显示全部→闪掉→再显示全部"闪烁），
     // 仅清失败标记；新译文完成后原子替换。
-    this.state.failed = this.state.failed.filter((i) => i !== index);
+    this.state.failed = this.state.failed.filter((i) => i !== key);
 
     // 标记正在翻译（UI 流式动效）
-    if (!this.state.translating.includes(index)) {
-      this.state.translating = [...this.state.translating, index];
+    if (!this.state.translating.includes(key)) {
+      this.state.translating = [...this.state.translating, key];
     }
     this.emit();
 
@@ -384,13 +462,13 @@ class MeetingService {
       // 完成后原子替换；无旧译文（首次翻译）时流式渲染，保持同传实时性。
       let accumulated = '';
       const resp = await processTextStream(inputText, {
-        requestId: `meeting_${index}_${version}`,
+        requestId: `meeting_${key}_${version}`,
         prompt: systemPrompt,
         onDelta: (delta) => {
           if (gen !== this.translateGens.get(index)) return; // 已被新版本取代
           accumulated += delta;
-          if (!this.state.translations[index]) {
-            this.state.translations[index] = accumulated;
+          if (!this.state.translations[key]) {
+            this.state.translations[key] = accumulated;
             this.emit();
           }
         },
@@ -398,33 +476,33 @@ class MeetingService {
 
       if (gen !== this.translateGens.get(index)) return;
       if (resp.success && resp.text) {
-        this.state.translations[index] = resp.text.trim();
-        this.state.failed = this.state.failed.filter((i) => i !== index);
+        this.state.translations[key] = resp.text.trim();
+        this.state.failed = this.state.failed.filter((i) => i !== key);
       } else {
         // 非流式回退：流式通道失败时用非流式 processText 重试一次
         log.warn(`分段 #${index} 流式翻译失败(${resp.error})，回退非流式重试`);
         const fallbackResp = await processText(inputText, { prompt: systemPrompt });
         if (gen !== this.translateGens.get(index)) return;
         if (fallbackResp.success && fallbackResp.text) {
-          this.state.translations[index] = fallbackResp.text.trim();
-          this.state.failed = this.state.failed.filter((i) => i !== index);
+          this.state.translations[key] = fallbackResp.text.trim();
+          this.state.failed = this.state.failed.filter((i) => i !== key);
         } else {
           log.warn(`分段 #${index} 非流式回退也失败: ${fallbackResp.error}`);
           // 两路均失败：标记失败供 UI 提供点击重试，并释放活动锁允许重入
-          if (!this.state.failed.includes(index)) {
-            this.state.failed = [...this.state.failed, index];
+          if (!this.state.failed.includes(key)) {
+            this.state.failed = [...this.state.failed, key];
           }
-          this.activeTranslateKeys.delete(index);
+          this.activeTranslateKeys.delete(key);
         }
       }
     } catch (err) {
       log.warn(`分段 #${index} 翻译异常: ${err}`);
       // 异常同样释放活动锁，允许用户点击重试
-      this.activeTranslateKeys.delete(index);
+      this.activeTranslateKeys.delete(key);
     } finally {
       // 仅当本代次仍是当前代次时才清除流式标记
       if (gen === this.translateGens.get(index)) {
-        this.state.translating = this.state.translating.filter((i) => i !== index);
+        this.state.translating = this.state.translating.filter((i) => i !== key);
         this.emit();
       }
     }
@@ -433,16 +511,20 @@ class MeetingService {
   /**
    * 重试指定分段的翻译（UI「翻译失败 · 点击重试」触发）。
    * 使用该段最新文本重新走流式翻译链路（失败仍会再次标记）。
+   *
+   * @param key 分段唯一 key（segKey(source, index)）
    */
-  async retryTranslate(index: number): Promise<void> {
-    const seg = this.state.segments.find((s) => s.segmentIndex === index);
+  async retryTranslate(key: string): Promise<void> {
+    const seg = this.state.segments.find(
+      (s) => segKey(s.source || 'mixed', s.segmentIndex) === key,
+    );
     if (!seg) return;
     // 释放活动锁并复位状态，允许重新进入翻译链路
-    this.activeTranslateKeys.delete(index);
-    this.state.failed = this.state.failed.filter((i) => i !== index);
-    this.state.translating = this.state.translating.filter((i) => i !== index);
+    this.activeTranslateKeys.delete(key);
+    this.state.failed = this.state.failed.filter((i) => i !== key);
+    this.state.translating = this.state.translating.filter((i) => i !== key);
     this.emit();
-    await this.streamTranslate(index, seg.text, seg.version);
+    await this.streamTranslate(key, seg.segmentIndex, seg.text, seg.version);
   }
 
   /**
@@ -526,4 +608,14 @@ export const meetingService = new MeetingService();
 /** 便捷订阅函数（组件可直接使用） */
 export function subscribeMeeting(cb: (s: MeetingSessionState) => void): () => void {
   return meetingService.subscribe(cb);
+}
+
+/** 方案 C 双引擎双轨：开启/关闭双轨独立转写（后端 set_dual_track，默认单轨） */
+export async function setDualTrack(enabled: boolean): Promise<void> {
+  await invoke('set_dual_track', { enabled });
+}
+
+/** 查询当前双轨模式 */
+export async function getDualTrack(): Promise<boolean> {
+  return await invoke<boolean>('get_dual_track');
 }

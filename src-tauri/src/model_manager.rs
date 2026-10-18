@@ -13,7 +13,7 @@ use crate::config::{AppConfig, Model, ModelRef};
 use crate::presets::{scan_available_asr_models, get_base_model_id, ModelPreset};
 use crate::utils::downloader::{get_model_path, get_model_storage_dir};
 use crate::utils::extract_quant_suffix;
-use log::{info, warn};
+use log::{debug, info, warn};
 use sysinfo::System;
 
 /// Backend enum for supporting both trait object and streaming operations
@@ -587,6 +587,22 @@ impl ModelManager {
             return Ok(Arc::clone(arc));
         }
 
+        let loaded = self.build_loaded_model(model_id)?;
+        self.loaded_models.insert(model_id.to_string(), Arc::clone(&loaded));
+        info!(
+            "[ModelManager] ✓ 模型 {} 加载完成，内存占用: {} MB，当前已加载模型数: {}",
+            model_id,
+            loaded.memory_mb,
+            self.loaded_models.len()
+        );
+        Ok(loaded)
+    }
+
+    /// 构建并加载一个全新的模型实例（不检查/不写入 loaded_models 缓存）
+    ///
+    /// 双引擎双轨（方案 C1 双实例）复用：为 mic / system 两条独立转写轨
+    /// 各加载一份独立模型实例，真并行转录。调用方负责以独立 key 写入缓存。
+    fn build_loaded_model(&mut self, model_id: &str) -> Result<Arc<LoadedModel>, String> {
         // 获取模型配置
         let model_config = self.get_model_config(model_id)?;
         let model_path = model_config
@@ -601,7 +617,6 @@ impl ModelManager {
         //         return Err(mem_error);
         //     }
         // }
-        let _ = skip_memory_check; // 避免未使用变量警告
 
         info!(
             "[ModelManager] 模型配置: backend={:?}, path={}",
@@ -697,15 +712,45 @@ impl ModelManager {
             capabilities,
         });
 
-        let result = Arc::clone(&loaded);
-        self.loaded_models.insert(model_id.to_string(), loaded);
         info!(
-            "[ModelManager] ✓ 模型 {} 加载完成，内存占用: {} MB，当前已加载模型数: {}",
-            model_id,
-            memory_mb,
+            "[ModelManager] ✓ 模型 {} 实例构建完成，内存占用: {} MB",
+            model_id, memory_mb
+        );
+        Ok(loaded)
+    }
+
+    /// 获取或加载双轨独立模型实例（方案 C：双引擎双轨）
+    ///
+    /// 以 `{model_id}#dual#{track}` 作为独立缓存 key，为 mic / system 两条
+    /// 独立转写轨各加载一份**全新**模型实例（不共享 loaded_models 中已加载的
+    /// 主模型），实现双实例真并行转录。已加载时返回缓存实例复用。
+    ///
+    /// # Arguments
+    ///
+    /// * `track` - 轨标识："mic" 或 "system"
+    pub fn get_or_load_dual_model(&mut self, track: &str) -> Result<Arc<LoadedModel>, String> {
+        let model_id = self.get_global_asr_model()?;
+        let key = format!("{}#dual#{}", model_id, track);
+        if let Some(arc) = self.loaded_models.get(&key) {
+            debug!(
+                "[ModelManager] 双轨模型 {} 已在内存中，返回共享实例",
+                key
+            );
+            return Ok(Arc::clone(arc));
+        }
+        info!(
+            "[ModelManager] 双轨模型 {} 未加载，构建全新实例...",
+            key
+        );
+        let loaded = self.build_loaded_model(&model_id)?;
+        self.loaded_models.insert(key, Arc::clone(&loaded));
+        info!(
+            "[ModelManager] ✓ 双轨模型 {} 加载完成，内存占用: {} MB，当前已加载模型数: {}",
+            track,
+            loaded.memory_mb,
             self.loaded_models.len()
         );
-        Ok(result)
+        Ok(loaded)
     }
 
     /// 卸载模型

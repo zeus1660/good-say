@@ -13,7 +13,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
-import { meetingService, subscribeMeeting, type MeetingSessionState } from '../services/meeting';
+import { meetingService, subscribeMeeting, setDualTrack, segKey, type MeetingSessionState } from '../services/meeting';
 import { invoke } from '../utils/tauri';
 import { loadConfig, saveConfig, getAsrModelList, type AsrModelWithStatus } from '../services/config';
 import { subscribeToDownloadComplete } from '../services/downloader';
@@ -179,6 +179,10 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
   // 报告页双模式：'view' 用 marked 渲染 Markdown 预览，'edit' 用 textarea 编辑
   const [viewMode, setViewMode] = useState<'view' | 'edit'>('view');
   const [draft, setDraft] = useState('');
+  // 方案 C 双引擎双轨：是否开启双轨独立转写（默认单轨，由用户手动切换）
+  const [dualTrackOn, setDualTrackOn] = useState(false);
+  // 方案 C UI 过滤开关：仅显示麦克风轨（隐藏 system 轨段）
+  const [micOnly, setMicOnly] = useState(false);
   // 报告库（十三测改动4）：两级结构 主题文件夹 -> 多份报告；'audio' 为音频文件视图
   const [reportView, setReportView] = useState<'list' | 'folder' | 'detail' | 'audio'>('list');
   const [reportFolders, setReportFolders] = useState<ReportFolderItem[]>([]);
@@ -385,6 +389,20 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
     } catch (err) {
       log.warn(`保存会议 ASR 模型失败: ${err}`);
       showToast({ type: 'error', title: '保存失败', description: String(err) });
+    }
+  }
+
+  /** 方案 C 双引擎双轨：切换双轨独立转写（调后端 set_dual_track；失败回滚 UI 状态） */
+  async function handleToggleDualTrack() {
+    const next = !dualTrackOn;
+    setDualTrackOn(next);
+    try {
+      await setDualTrack(next);
+      showToast({ type: 'success', title: next ? '已开启双轨独立转写' : '已切回单轨混音转写' });
+    } catch (err) {
+      log.warn(`双轨切换失败: ${err}`);
+      setDualTrackOn(!next);
+      showToast({ type: 'error', title: '双轨切换失败', description: String(err) });
     }
   }
 
@@ -980,7 +998,10 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
     return DOMPurify.sanitize(marked.parse(state.report) as string);
   }, [state.report]);
 
-  const segments = state.segments;
+  // 方案 C：仅显示麦克风轨过滤开关（隐藏 system 轨段；单轨 mixed 段不受影响）
+  const segments = micOnly
+    ? state.segments.filter((s) => (s.source || 'mixed') !== 'system')
+    : state.segments;
   const recordingLabel = state.active ? fmtClock(elapsed) : '00:00';
 
   return (
@@ -1127,6 +1148,39 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
             </div>
 
             <InputSourceSelector compact />
+
+            {/* 方案 C 双引擎双轨：双轨开关 + 仅麦克风过滤开关（仅在 mixed 输入源 + 流式 ASR 时生效） */}
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-brand/70">双轨独立转写</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={dualTrackOn}
+                onClick={() => void handleToggleDualTrack()}
+                className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors ${dualTrackOn ? 'bg-brand-mint' : 'bg-gray-200'}`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${dualTrackOn ? 'translate-x-[16px]' : 'translate-x-[1px]'}`}
+                />
+              </button>
+            </div>
+
+            {dualTrackOn && (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-brand/70">仅显示麦克风轨</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={micOnly}
+                  onClick={() => setMicOnly(!micOnly)}
+                  className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors ${micOnly ? 'bg-brand-mint' : 'bg-gray-200'}`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${micOnly ? 'translate-x-[16px]' : 'translate-x-[1px]'}`}
+                  />
+                </button>
+              </div>
+            )}
             </div>
           </div>
 
@@ -1161,14 +1215,28 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
                   {state.active ? '正在聆听，说话后将出现分段转写…' : '尚未开始'}
                 </p>
               )}
-              {segments.map((seg) => (
-                <div key={seg.segmentIndex} className="flex items-start gap-2 py-2">
-                  <span className="w-[120px] shrink-0 text-[10px] font-mono tabular-nums text-brand-mint leading-[1.4] pt-[2px]">
-                    #{seg.segmentIndex + 1} · {fmtClock(seg.startMs)} - {fmtClock(seg.endMs)}
-                  </span>
-                  <span className="flex-1 text-sm text-gray-800 whitespace-pre-wrap leading-relaxed">{seg.text}</span>
-                </div>
-              ))}
+              {segments.map((seg) => {
+                const src = seg.source || 'mixed';
+                const key = segKey(src, seg.segmentIndex);
+                return (
+                  <div key={key} className="flex items-start gap-2 py-2">
+                    <span className="w-[120px] shrink-0 text-[10px] font-mono tabular-nums text-brand-mint leading-[1.4] pt-[2px]">
+                      #{seg.segmentIndex + 1} · {fmtClock(seg.startMs)} - {fmtClock(seg.endMs)}
+                    </span>
+                    <span className="flex-1 text-sm text-gray-800 whitespace-pre-wrap leading-relaxed">{seg.text}</span>
+                    {src === 'system' && (
+                      <span className="shrink-0 px-1.5 py-0.5 text-[9px] font-medium text-emerald-700 bg-emerald-100 rounded-md leading-none mt-1">
+                        系统声
+                      </span>
+                    )}
+                    {src === 'mic' && (
+                      <span className="shrink-0 px-1.5 py-0.5 text-[9px] font-medium text-sky-700 bg-sky-100 rounded-md leading-none mt-1">
+                        麦克风
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
             {showJump.origin && (
               <button
@@ -1197,12 +1265,14 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
                 <p className="text-xs text-brand/50 text-center mt-10">译文将在此展示…</p>
               )}
               {segments.map((seg) => {
-                const trans = state.translations[seg.segmentIndex];
-                const isTranslating = state.translating.includes(seg.segmentIndex);
+                const src = seg.source || 'mixed';
+                const key = segKey(src, seg.segmentIndex);
+                const trans = state.translations[key];
+                const isTranslating = state.translating.includes(key);
                 const hasText = !!trans && trans.length > 0;
-                const isFailed = state.failed.includes(seg.segmentIndex);
+                const isFailed = state.failed.includes(key);
                 return (
-                  <div key={seg.segmentIndex} className="flex items-start gap-2 py-2">
+                  <div key={key} className="flex items-start gap-2 py-2">
                     <span className="w-[120px] shrink-0 text-[10px] font-mono tabular-nums text-gray-400 leading-[1.4] pt-[2px]">
                       #{seg.segmentIndex + 1} · {fmtClock(seg.startMs)}
                     </span>
@@ -1210,7 +1280,7 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
                       className={`flex-1 text-sm whitespace-pre-wrap leading-relaxed ${
                         isFailed ? 'text-red-500 cursor-pointer hover:underline' : 'text-gray-700'
                       }${hasText && isTranslating ? ' opacity-60' : ''}`}
-                      onClick={isFailed ? () => void meetingService.retryTranslate(seg.segmentIndex) : undefined}
+                      onClick={isFailed ? () => void meetingService.retryTranslate(key) : undefined}
                       title={isFailed ? '点击重试该段翻译' : undefined}
                     >
                       {hasText

@@ -15,7 +15,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { meetingService, subscribeMeeting, type MeetingSessionState } from '../services/meeting';
+import { meetingService, subscribeMeeting, segKey, type MeetingSessionState } from '../services/meeting';
 
 interface MeetingFloatingIndicatorProps {
   /** 还原：打开会议面板（HomePanelV2 setShowMeeting(true)） */
@@ -64,10 +64,10 @@ export default function MeetingFloatingIndicator({ onRestore, onStop }: MeetingF
 
   const lastSegment = state.segments.length > 0 ? state.segments[state.segments.length - 1] : null;
   const isTranslating = state.translating.length > 0;
+  const lastKey =
+    lastSegment ? segKey(lastSegment.source || 'mixed', lastSegment.segmentIndex) : null;
   const lastTranslation =
-    lastSegment && state.translations[lastSegment.segmentIndex]
-      ? state.translations[lastSegment.segmentIndex]
-      : null;
+    lastKey && state.translations[lastKey] ? state.translations[lastKey] : null;
   const previewText = lastTranslation?.trim()
     ? lastTranslation.trim()
     : lastSegment?.text.trim() ?? '正在聆听…';

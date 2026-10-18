@@ -18,6 +18,8 @@ use tauri::{AppHandle, Emitter, Listener};
 pub struct MeetingSegment {
     /// 分段索引（递增）
     pub segment_index: u32,
+    /// 来源轨：mic（麦克风轨）/ system（系统声音轨）/ single（单轨混合）
+    pub source: String,
     /// 识别文本
     pub text: String,
     /// 开始时间（毫秒，相对录音开始）
@@ -56,6 +58,13 @@ struct MeetingSegmentPayload {
     text: String,
     start_ms: u64,
     end_ms: u64,
+    /// 来源轨：mic / system / mixed（旧事件缺省时按 mixed 单轨处理）
+    #[serde(default = "default_segment_source")]
+    source: String,
+}
+
+fn default_segment_source() -> String {
+    "mixed".to_string()
 }
 
 /// 会议启动事件负载（emit "meeting-started"）
@@ -151,6 +160,67 @@ pub fn start_meeting_recording(
         if !s.active {
             return;
         }
+        // 方案 C 双引擎双轨：mic / system 两轨各自独立转写、按 B 策略主导择优合并
+        // （同一时间窗内 mic 轨文本优先，仅 system 轨有文本时保留 system 轨）。
+        // 双轨两实例的 segment_index 各自从 0 计数，不能互相对齐，因此按时间窗重叠判定。
+        if payload.source == "mic" || payload.source == "system" {
+            let window_ms: u64 = 800;
+            let overlap = |a: (u64, u64), b: (u64, u64)| -> bool {
+                let a_start = a.0.saturating_sub(window_ms);
+                let a_end = a.1.saturating_add(window_ms);
+                b.0 < a_end && b.1 > a_start
+            };
+            // 1) mic 轨：删除同窗 system 段后插入（mic 优先）
+            // 2) system 轨：若同窗已有 mic 段则丢弃；否则插入
+            let mut replaced = false;
+            if payload.source == "mic" {
+                s.segments.retain(|x| {
+                    if x.source == "system"
+                        && overlap((x.start_ms, x.end_ms), (payload.start_ms, payload.end_ms))
+                    {
+                        replaced = true;
+                        debug!(
+                            "[Meeting] 双轨合并：mic 段 (#{} {}-{}) 替换同窗 system 段 ({}-{})",
+                            payload.segment_index, payload.start_ms, payload.end_ms,
+                            x.start_ms, x.end_ms
+                        );
+                        return false;
+                    }
+                    true
+                });
+            } else {
+                let has_mic = s.segments.iter().any(|x| {
+                    x.source == "mic"
+                        && overlap((x.start_ms, x.end_ms), (payload.start_ms, payload.end_ms))
+                });
+                if has_mic {
+                    replaced = true;
+                    debug!(
+                        "[Meeting] 双轨合并：丢弃 system 段 (#{} {}-{})，同窗已有 mic 文本",
+                        payload.segment_index, payload.start_ms, payload.end_ms
+                    );
+                }
+            }
+            if !replaced {
+                s.segments.push(MeetingSegment {
+                    segment_index: payload.segment_index,
+                    source: payload.source.clone(),
+                    text: payload.text.clone(),
+                    start_ms: payload.start_ms,
+                    end_ms: payload.end_ms,
+                });
+                info!(
+                    "[Meeting] 累积分段 #{} source={} len={}",
+                    payload.segment_index,
+                    payload.source,
+                    payload.text.len()
+                );
+            }
+            // 保持时间序（前端按时间渲染）
+            s.segments.sort_by_key(|x| x.start_ms);
+            return;
+        }
+        // 单轨（single/mixed）：原有按 segment_index 覆盖逻辑
         // 去重/覆盖保护：segment_index 是段的唯一标识。
         // - 流式会议事件（streaming.rs 广播）：同一 index 会在文本增量 / 节流 /
         //   finalize 时多次广播（version 递增，end_ms 随会话递增）。必须按 index
@@ -177,6 +247,7 @@ pub fn start_meeting_recording(
         }
         s.segments.push(MeetingSegment {
             segment_index: payload.segment_index,
+            source: payload.source.clone(),
             text: payload.text.clone(),
             start_ms: payload.start_ms,
             end_ms: payload.end_ms,

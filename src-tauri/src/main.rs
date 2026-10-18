@@ -89,6 +89,8 @@ struct AppState {
     input_source: Mutex<InputSource>,
     // 多音频源：混音权重（系统声 / 麦克风）
     mix_weights: Mutex<MixWeights>,
+    // 方案 C 双引擎双轨：双轨独立转写开关（仅 mixed 输入源 + 流式模型时生效）
+    dual_track: Mutex<bool>,
     // ESC cancel shortcut registered state (for canceling recording)
     esc_cancel_registered: Mutex<bool>,
     // 流式转录预览文字累积 (仅在预览窗口显示，停止时才输出)
@@ -1761,6 +1763,35 @@ async fn get_input_source(app: AppHandle) -> Result<String, String> {
     Ok(guard.as_str().to_string())
 }
 
+/// 方案 C 双引擎双轨：开启/关闭双轨独立转写（仅 mixed 输入源 + 流式模型时生效）
+#[tauri::command]
+async fn set_dual_track(app: AppHandle, enabled: bool) -> Result<(), String> {
+    info!("Setting dual-track mode: {}", enabled);
+    let state = app.state::<AppState>();
+
+    {
+        let mut guard = state.dual_track.lock().map_err(|e| e.to_string())?;
+        *guard = enabled;
+    }
+
+    let capture_guard = state.audio_capture.lock().map_err(|e| e.to_string())?;
+    if let Some(capture) = capture_guard.as_ref() {
+        capture
+            .set_dual_track(enabled)
+            .map_err(|e| format!("Failed to set dual-track mode: {}", e))?;
+    }
+
+    Ok(())
+}
+
+/// 查询当前双轨模式
+#[tauri::command]
+async fn get_dual_track(app: AppHandle) -> Result<bool, String> {
+    let state = app.state::<AppState>();
+    let guard = state.dual_track.lock().map_err(|e| e.to_string())?;
+    Ok(*guard)
+}
+
 /// 设置混音权重（系统声 / 麦克风），范围 0-1
 #[tauri::command]
 async fn set_mix_weights(app: AppHandle, system: f32, mic: f32) -> Result<(), String> {
@@ -2435,6 +2466,7 @@ fn main() {
             streaming_mode: Mutex::new(true), // 分段转录默认值，实际值从配置读取
             input_source: Mutex::new(InputSource::Mic), // 默认仅麦克风
             mix_weights: Mutex::new(MixWeights::default()), // 默认系统0.7/麦克风0.3
+            dual_track: Mutex::new(false), // 方案 C：默认单轨（mixed 混音原逻辑），由用户手动切双轨
             esc_cancel_registered: Mutex::new(false),
             preview_text: Mutex::new(String::new()),
             preview_window_visible: Mutex::new(false),
@@ -2543,6 +2575,9 @@ fn main() {
             set_input_source,
             get_input_source,
             set_mix_weights,
+            // 方案 C 双引擎双轨
+            set_dual_track,
+            get_dual_track,
             get_system_audio_permission_state,
             // ESC cancel shortcut commands
             register_esc_cancel,

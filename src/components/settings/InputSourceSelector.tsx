@@ -10,6 +10,7 @@
  * 系统声音需要 macOS「屏幕录制」权限，未授权时展示引导文案。
  */
 import { useEffect, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { createLogger } from '../../services/log';
 import {
   getInputSource,
@@ -39,6 +40,9 @@ export default function InputSourceSelector({ compact = false }: InputSourceSele
   const [permGranted, setPermGranted] = useState(false);
   const [permSupported, setPermSupported] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [permHintDismissed, setPermHintDismissed] = useState(false);
+  const [outputKind, setOutputKind] = useState('unknown');
+  const [earHintDismissed, setEarHintDismissed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -54,6 +58,13 @@ export default function InputSourceSelector({ compact = false }: InputSourceSele
         setPermSupported(perm.supported);
       } catch (err) {
         log.warn(`读取输入源状态失败: ${err}`);
+      }
+      // 查询输出设备类型（扬声器/耳机），用于外放回授提示
+      try {
+        const kind = await invoke<string>('get_audio_output_kind');
+        if (!cancelled) setOutputKind(kind);
+      } catch (err) {
+        log.warn(`查询输出设备失败: ${err}`);
       }
     })();
     return () => {
@@ -95,18 +106,29 @@ export default function InputSourceSelector({ compact = false }: InputSourceSele
   }
 
   const needsPermission = source !== 'mic' && !permGranted && permSupported;
+  // 使用系统/混合输入源时，若输出设备是扬声器外放，提示佩戴耳机避免回授干扰
+  const showEarHint = source !== 'mic' && outputKind === 'speaker' && !earHintDismissed;
+
+  /** 打开系统设置中的屏幕录制权限页 */
+  async function openScreenCaptureSettings() {
+    try {
+      await invoke('open_screen_capture_settings');
+    } catch (err) {
+      log.error(`打开屏幕录制设置失败: ${err}`);
+    }
+  }
 
   if (compact) {
     return (
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2">
-          <label className="text-sm text-brand/70">输入源</label>
+          <label className="text-xs text-brand/70">输入源</label>
           <div className="relative shrink-0">
             <select
               value={source}
               disabled={saving}
               onChange={(e) => handleSourceChange(e.target.value as InputSourceMode)}
-              className="appearance-none px-6 py-1.5 text-sm text-brand bg-white/70 border border-gray-200 rounded-lg max-w-[200px] focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
+              className="appearance-none px-6 py-1 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg max-w-[200px] focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
             >
               {SOURCE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -132,9 +154,37 @@ export default function InputSourceSelector({ compact = false }: InputSourceSele
             </div>
           )}
         </div>
-        {needsPermission && (
-          <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
-            系统声音采集需「屏幕录制」权限：系统设置 → 隐私与安全性 → 屏幕录制 勾选本应用后重试
+        {needsPermission && !permHintDismissed && (
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+            <span className="text-xs text-amber-800">系统声音采集需「屏幕录制」权限</span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => openScreenCaptureSettings()}
+                className="px-2.5 py-0.5 text-xs font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 transition-colors"
+              >
+                去授权
+              </button>
+              <button
+                type="button"
+                onClick={() => setPermHintDismissed(true)}
+                className="px-2.5 py-0.5 text-xs text-brand/70 bg-white border border-gray-200 rounded-md hover:bg-gray-100 transition-colors"
+              >
+                暂不提醒
+              </button>
+            </div>
+          </div>
+        )}
+        {showEarHint && (
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 bg-blue-50 border border-blue-200 rounded-md px-2.5 py-1.5">
+            <span className="text-xs text-blue-800">检测到扬声器外放，麦克风易受回声干扰，建议佩戴耳机</span>
+            <button
+              type="button"
+              onClick={() => setEarHintDismissed(true)}
+              className="px-2.5 py-0.5 text-xs text-brand/70 bg-white border border-gray-200 rounded-md hover:bg-gray-100 transition-colors shrink-0"
+            >
+              暂不提醒
+            </button>
           </div>
         )}
       </div>
@@ -202,11 +252,47 @@ export default function InputSourceSelector({ compact = false }: InputSourceSele
       )}
 
       {/* 系统声音权限提示 */}
-      {needsPermission && (
-        <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
-          系统声音采集需要「屏幕录制」权限。请前往
-          <span className="font-medium"> 系统设置 → 隐私与安全性 → 屏幕录制 </span>
-          勾选本应用，然后重试。
+      {needsPermission && !permHintDismissed && (
+        <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-amber-800">
+              系统声音采集需要「屏幕录制」权限，采集当前不可用
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => openScreenCaptureSettings()}
+                className="px-3 py-1 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
+              >
+                去授权
+              </button>
+              <button
+                type="button"
+                onClick={() => setPermHintDismissed(true)}
+                className="px-3 py-1 text-xs text-brand/70 bg-white border border-gray-200 rounded-lg hover:bg-gray-100 transition-colors"
+              >
+                暂不提醒
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 扬声器外放回授提示 */}
+      {showEarHint && (
+        <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-blue-800">
+              检测到扬声器外放，麦克风收音易受回声干扰，建议佩戴耳机
+            </span>
+            <button
+              type="button"
+              onClick={() => setEarHintDismissed(true)}
+              className="px-3 py-1 text-xs text-brand/70 bg-white border border-gray-200 rounded-lg hover:bg-gray-100 transition-colors shrink-0"
+            >
+              暂不提醒
+            </button>
+          </div>
         </div>
       )}
     </div>

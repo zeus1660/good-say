@@ -5,6 +5,7 @@
 //! - Voice Activity Detection using Silero VAD (ort 2.0)
 //! - Smoothed VAD with prefill/hangover/onset logic
 
+mod aec;
 mod capture;
 mod decoder;
 mod input_source;
@@ -17,6 +18,7 @@ mod vad;
 #[cfg(target_os = "macos")]
 mod system_capture;
 
+pub use aec::NlmsAec;
 pub use capture::AudioCapture;
 pub use input_source::{InputSource, MixWeights};
 #[cfg(target_os = "macos")]

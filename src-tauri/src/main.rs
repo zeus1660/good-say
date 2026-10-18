@@ -167,6 +167,123 @@ fn open_microphone_settings() -> Result<(), String> {
     Ok(())
 }
 
+/// 打开 macOS 系统设置中的屏幕录制隐私页面。
+/// 使用系统 `open` 命令处理 x-apple.systempreferences scheme，
+/// 避免 Tauri opener 插件对非 http(s) URL 的拦截。
+#[tauri::command]
+fn open_screen_capture_settings() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let status = std::process::Command::new("open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+            .status()
+            .map_err(|e| format!("Failed to launch open: {}", e))?;
+        if !status.success() {
+            return Err(format!("open exited with status: {:?}", status.code()));
+        }
+        info!("Opened system settings screen capture privacy page");
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        return Err("Only supported on macOS".into());
+    }
+    Ok(())
+}
+
+/// 查询当前默认音频输出设备类型。
+/// 返回 "headphone"（有线/蓝牙耳机）| "speaker"（扬声器/外放）| "unknown"（无法判断）。
+/// 用于 mixed/system 模式下提示用户佩戴耳机，避免扬声器回授影响识别。
+#[tauri::command]
+fn get_audio_output_kind() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::c_void;
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct AudioObjectPropertyAddress {
+            m_selector: u32,
+            m_scope: u32,
+            m_element: u32,
+        }
+
+        // 'dOut' / 'trns' / 'glob' / main element
+        const PROP_DEFAULT_OUTPUT_DEVICE: u32 = 0x644F7574;
+        const PROP_TRANSPORT_TYPE: u32 = 0x74726E73;
+        const SCOPE_GLOBAL: u32 = 0x676C6F62;
+        const ELEMENT_MAIN: u32 = 0;
+
+        // 'hdph'（有线耳机）/ 'blue'（蓝牙耳机）
+        const TRANSPORT_HEADPHONES: u32 = 0x68647068;
+        const TRANSPORT_BLUETOOTH: u32 = 0x626C7565;
+
+        #[link(name = "CoreAudio", kind = "framework")]
+        extern "C" {
+            fn AudioObjectGetPropertyDataSize(
+                object_id: u32,
+                address: *const AudioObjectPropertyAddress,
+                qualifier_data_size: usize,
+                qualifier_data: *const c_void,
+                data_size: *mut usize,
+            ) -> i32;
+            fn AudioObjectGetPropertyData(
+                object_id: u32,
+                address: *const AudioObjectPropertyAddress,
+                qualifier_data_size: usize,
+                qualifier_data: *const c_void,
+                data_size: *mut usize,
+                data: *mut c_void,
+            ) -> i32;
+        }
+
+        fn get_prop_u32(device: u32, selector: u32) -> Option<u32> {
+            let addr = AudioObjectPropertyAddress {
+                m_selector: selector,
+                m_scope: SCOPE_GLOBAL,
+                m_element: ELEMENT_MAIN,
+            };
+            let mut size: usize = 0;
+            let status = unsafe {
+                AudioObjectGetPropertyDataSize(device, &addr, 0, std::ptr::null(), &mut size)
+            };
+            if status != 0 || size < 4 {
+                return None;
+            }
+            let mut val: u32 = 0;
+            let status = unsafe {
+                AudioObjectGetPropertyData(
+                    device,
+                    &addr,
+                    0,
+                    std::ptr::null(),
+                    &mut size,
+                    &mut val as *mut u32 as *mut c_void,
+                )
+            };
+            if status != 0 {
+                return None;
+            }
+            Some(val)
+        }
+
+        // kAudioObjectSystemObject = 0
+        match get_prop_u32(0, PROP_DEFAULT_OUTPUT_DEVICE) {
+            Some(device) if device != 0 => match get_prop_u32(device, PROP_TRANSPORT_TYPE) {
+                Some(t) if t == TRANSPORT_HEADPHONES || t == TRANSPORT_BLUETOOTH => {
+                    "headphone".into()
+                }
+                Some(_) => "speaker".into(),
+                None => "unknown".into(),
+            },
+            _ => "unknown".into(),
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "unknown".into()
+    }
+}
+
 /// 查询麦克风权限的真实 TCC 状态。
 /// 返回值为字符串: "granted" | "denied" | "notDetermined" | "restricted"。
 /// 非 macOS 平台恒为 "granted"（无此权限体系）。
@@ -2359,6 +2476,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             register_shortcut,
             open_microphone_settings,
+            open_screen_capture_settings,
+            get_audio_output_kind,
             check_microphone_permission,
             unregister_shortcut,
             unregister_all_shortcuts,

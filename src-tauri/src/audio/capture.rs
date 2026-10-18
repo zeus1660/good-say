@@ -9,6 +9,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::input_source::{InputSource, MixWeights};
+use super::aec::NlmsAec;
 use super::stream_router::{StreamCmd, StreamRouter};
 use super::streaming::{run_stream_worker, StreamingTextEvent};
 use super::{
@@ -650,6 +651,9 @@ fn run_consumer(
     /// 系统声音 16kHz 待混音缓冲（mixed 模式暂存；system 模式直通 resampler）
     let mut system_pending: Vec<f32> = Vec::new();
 
+    /// AEC：mixed 模式下消除扬声器回授（参考 = 系统声音轨，尾部 150ms）
+    let mut aec = NlmsAec::new(WHISPER_SAMPLE_RATE as u32, 150);
+
     let mut frame_resampler = FrameResampler::new(
         in_sample_rate as usize,
         WHISPER_SAMPLE_RATE,
@@ -907,12 +911,14 @@ fn run_consumer(
         // Process audio frames through VAD
         for raw in pending_raw {
             frame_resampler.push(&raw, &mut |frame: &[f32]| {
-                // 混合模式：麦克风帧与系统声音加权混音（权重归一化，clip 到 [-1,1]）
+                // 混合模式：麦克风帧先过 AEC（参考=系统轨）消除扬声器回授，再与系统声音加权混音
                 let mixed_buf: Vec<f32>;
                 let frame: &[f32] = if input_source == InputSource::Mixed && recording {
                     let sys = take_from_pending(&mut system_pending, frame.len());
                     let (w_sys, w_mic) = mix_weights.normalized();
-                    mixed_buf = frame
+                    let mut aec_out: Vec<f32> = Vec::with_capacity(frame.len());
+                    aec.process(frame, &sys, &mut aec_out);
+                    mixed_buf = aec_out
                         .iter()
                         .zip(sys.iter())
                         .map(|(m, s)| (m * w_mic + s * w_sys).clamp(-1.0, 1.0))

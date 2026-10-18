@@ -233,6 +233,41 @@ impl DictionaryMatcher {
         best_match.map(|(word, _)| word)
     }
 
+    /// 查找拼接后的多词短语；不使用 Soundex，避免把后续单词吞进匹配结果。
+    fn find_best_ngram_match(&self, phrase: &str) -> Option<String> {
+        let phrase_lower = phrase.to_lowercase();
+        let phrase_len = phrase_lower.chars().count();
+        let mut best_match: Option<(String, f32)> = None;
+
+        for entry in &self.entries {
+            let targets = std::iter::once(entry.word.as_str())
+                .chain(entry.aliases.iter().map(String::as_str));
+            for target in targets {
+                let target_lower = target.to_lowercase();
+                let target_len = target_lower.chars().count();
+                let distance = levenshtein_distance(&phrase_lower, &target_lower);
+
+                // 多词拼接只接受精确匹配或单字符漏识别；不接受比词条更长的候选，
+                // 以免把后续正常单词（例如 API）一并替换掉。
+                if distance > 1 || phrase_len > target_len || target_len == 0 {
+                    continue;
+                }
+                let score = distance as f32 / target_len as f32;
+                if score < self.threshold {
+                    match &best_match {
+                        None => best_match = Some((entry.word.clone(), score)),
+                        Some((_, best_score)) if score < *best_score => {
+                            best_match = Some((entry.word.clone(), score));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        best_match.map(|(word, _)| word)
+    }
+
     /// 对文本应用词典修正
     pub fn apply(&self, text: &str) -> String {
         let words: Vec<&str> = text.split_whitespace().collect();
@@ -242,18 +277,14 @@ impl DictionaryMatcher {
         while i < words.len() {
             let mut matched = false;
 
-            // 从长到短尝试 N-gram (3 → 2 → 1)
-            for n in (1..=3).rev() {
+            // 先匹配 2–5 个被语音识别拆开的词，再单独处理单词模糊匹配。
+            for n in (2..=5).rev() {
                 if i + n > words.len() {
                     continue;
                 }
 
-                // 组合 n 个词
                 let ngram: String = words[i..i + n].join("");
-
-                // 尝试匹配
-                if let Some(replacement) = self.find_best_match(&ngram) {
-                    // 保留第一个单词的大小写
+                if let Some(replacement) = self.find_best_ngram_match(&ngram) {
                     let preserved = preserve_case(words[i], &replacement);
                     result.push(preserved);
                     i += n;

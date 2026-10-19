@@ -13,13 +13,12 @@ import type { Dispatch, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
-import { meetingService, subscribeMeeting, setDualTrack, segKey, type MeetingSessionState } from '../services/meeting';
+import { listen } from '@tauri-apps/api/event';
+import { meetingService, subscribeMeeting, setDualTrack, getDualTrack, segKey, type MeetingSessionState } from '../services/meeting';
 import { invoke } from '../utils/tauri';
 import { loadConfig, saveConfig, getAsrModelList, type AsrModelWithStatus } from '../services/config';
 import { subscribeToDownloadComplete } from '../services/downloader';
-import { useToast } from './ui/Toast';
-import MeetingMetaModal from './ui/MeetingMetaModal';
-import ConfirmModal from './ui/ConfirmModal';
+import { ConfirmModal, MeetingMetaModal, useToast } from '@goodsay/ui';
 import InputSourceSelector from './settings/InputSourceSelector';
 import {
   MEETING_SCENES,
@@ -247,6 +246,42 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
     return unsub;
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    void getDualTrack()
+      .then((enabled) => {
+        if (!cancelled) setDualTrackOn(enabled);
+      })
+      .catch((err) => log.warn(`读取双轨设置失败: ${err}`));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // 双轨只在采集线程确认实际启动后才算开启；不支持时明确告知原因。
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void listen<string>('dual-track-status', ({ payload }) => {
+      if (payload === 'active') {
+        showToast({ type: 'success', title: '双轨独立转写已启动' });
+      } else if (payload === 'unsupported-input') {
+        showToast({ type: 'error', title: '双轨未启动', description: '请将输入源设为“麦克风+系统声音”。' });
+      } else if (payload === 'unsupported-asr') {
+        showToast({ type: 'error', title: '双轨未启动', description: '当前 ASR 模型不支持流式转写，请选择已下载的流式模型。' });
+      } else if (payload === 'startup-failed') {
+        showToast({ type: 'error', title: '双轨启动失败', description: '音频服务未就绪，请重新开始同传。' });
+      }
+    }).then((stop) => {
+      if (cancelled) stop();
+      else unlisten = stop;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [showToast]);
+
   // 读取既有 meeting 配置（目标语言、音频落盘开关、会议 ASR 模型），无配置则用默认值
   useEffect(() => {
     (async () => {
@@ -398,7 +433,7 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
     setDualTrackOn(next);
     try {
       await setDualTrack(next);
-      showToast({ type: 'success', title: next ? '已开启双轨独立转写' : '已切回单轨混音转写' });
+      showToast({ type: 'success', title: next ? '已开启双轨（下次同传生效）' : '已关闭双轨（下次同传生效）' });
     } catch (err) {
       log.warn(`双轨切换失败: ${err}`);
       setDualTrackOn(!next);
@@ -1150,8 +1185,10 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
                 type="button"
                 role="switch"
                 aria-checked={dualTrackOn}
+                aria-label="双轨独立转写（下次同传生效）"
+                disabled={state.active}
                 onClick={() => void handleToggleDualTrack()}
-                className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors ${dualTrackOn ? 'bg-brand-mint' : 'bg-gray-200'}`}
+                className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${dualTrackOn ? 'bg-brand-mint' : 'bg-gray-200'}`}
               >
                 <span
                   className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${dualTrackOn ? 'translate-x-[16px]' : 'translate-x-[1px]'}`}

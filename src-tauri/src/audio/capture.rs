@@ -542,8 +542,10 @@ impl AudioCapture {
     /// （各自独立 worker + 独立模型实例），由前端按 B 策略合并展示。
     pub fn set_dual_track(&self, enabled: bool) -> Result<()> {
         if let Some(tx) = &self.cmd_tx {
-            let _ = tx.send(Cmd::SetDualTrack(enabled));
+            tx.send(Cmd::SetDualTrack(enabled))?;
         }
+        // When the worker is closed, AppState retains the requested value and
+        // start_vad_recording reapplies it after open().
         Ok(())
     }
 
@@ -1290,6 +1292,10 @@ fn run_consumer(
                     // 检测当前场景绑定的模型是否支持流式转录
                     use_streaming_channel = false; // 默认使用分段模式
 
+                    if dual_track && input_source != InputSource::Mixed {
+                        let _ = app_handle.emit("dual-track-status", "unsupported-input");
+                    }
+
                     // 从 AppState 读取 streaming_mode 设置（由 start_vad_recording 设置）
                     if let Some(state) = app_handle.try_state::<crate::AppState>() {
                         if let Ok(mode) = state.streaming_mode.lock() {
@@ -1335,6 +1341,7 @@ fn run_consumer(
                                                     services.model_manager.clone()
                                                 } else {
                                                     log::error!("[Capture] AppServices not available for dual-track streaming");
+                                                    let _ = app_handle.emit("dual-track-status", "startup-failed");
                                                     dual_track_active = false;
                                                     use_streaming_channel = false;
                                                     continue;
@@ -1393,6 +1400,7 @@ fn run_consumer(
 
                                             log::info!("[Capture] Dual-track streaming started (mic + system) for scene: {}",
                                                 scene_id);
+                                            let _ = app_handle.emit("dual-track-status", "active");
                                         } else {
                                             // 创建 StreamRouter
                                             let router = Arc::new(StreamRouter::new());
@@ -1443,10 +1451,16 @@ fn run_consumer(
                                         }
                                     } else {
                                         log::info!("[Capture] Model does not support streaming, using segmented channel");
+                                        if dual_track {
+                                            let _ = app_handle.emit("dual-track-status", "unsupported-asr");
+                                        }
                                         stream_router = None;
                                     }
                                 } else {
                                     log::info!("[Capture] No GGUF model path found for scene {}, using segmented channel", scene_id);
+                                    if dual_track {
+                                        let _ = app_handle.emit("dual-track-status", "unsupported-asr");
+                                    }
                                 }
                             }
                         }
@@ -1454,6 +1468,9 @@ fn run_consumer(
                         log::warn!(
                             "[Capture] AppServices not available, cannot detect model capabilities"
                         );
+                        if dual_track {
+                            let _ = app_handle.emit("dual-track-status", "unsupported-asr");
+                        }
                     }
 
                     log::info!("[Capture] Recording started (streaming_mode: {}, use_streaming_channel: {}, scene: {})",

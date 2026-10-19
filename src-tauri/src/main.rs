@@ -684,30 +684,21 @@ async fn get_registered_shortcuts(app: AppHandle) -> Result<Vec<String>, String>
     Ok(Vec::new())
 }
 
-/// 检查辅助功能权限，如果未授权则自动清理老版本的授权条目
+/// 静默检查辅助功能权限，不修改系统授权状态。
 /// （macOS 查询 AX 信任状态，不弹任何系统弹窗；Windows 恒为 true）
-///
-/// 清理逻辑：如果当前未授权，说明列表中的记录（如果有）是无效的，
-/// 可以安全清理，让用户重新授权。
 #[tauri::command]
 fn check_accessibility_permission(app: AppHandle) -> bool {
     let identifier = app.config().identifier.clone();
     let trusted = permissions::ax_is_trusted(false);
-    info!("[Permissions] check_accessibility_permission: ax_is_trusted(false) = {}, identifier = {}", trusted, identifier);
-
-    if trusted {
-        return true;
-    }
-
-    // 未授权 → 清理老条目（包括用户拒绝的记录）
-    // 这不会影响用户的选择权，只是让列表更干净
-    info!("[Permissions] Not trusted, clearing old entries");
-    permissions::reset_tcc_service("Accessibility", &identifier);
-    false
+    info!(
+        "[Permissions] check_accessibility_permission: ax_is_trusted(false) = {}, identifier = {}",
+        trusted,
+        identifier
+    );
+    trusted
 }
 
-/// 请求辅助功能权限：清理失效的授权条目并触发系统重新注册（仅 macOS 有效），
-/// 用户在系统设置里拨动开关即可，无需手动删除旧条目
+/// 请求辅助功能授权（用户主动点击时触发系统提示）。
 #[tauri::command]
 fn request_accessibility_permission(app: AppHandle) -> bool {
     permissions::request_accessibility(&app.config().identifier)
@@ -1634,6 +1625,23 @@ async fn start_vad_recording(app: AppHandle, scene_id: String) -> Result<(), Str
     // Get AppState for audio_capture
     let state = app.state::<AppState>();
 
+    // The AudioCapture worker is closed between recordings, so a toggle made
+    // while it is closed only updates AppState. Reapply it after open() creates
+    // a fresh command channel and before Start is sent. Read this first to keep
+    // lock ordering consistent with set_dual_track.
+    let input_source = *state
+        .input_source
+        .lock()
+        .map_err(|e| e.to_string())?;
+    let mix_weights = *state
+        .mix_weights
+        .lock()
+        .map_err(|e| e.to_string())?;
+    let dual_track_enabled = *state
+        .dual_track
+        .lock()
+        .map_err(|e| e.to_string())?;
+
     // Get or create audio capture
     let get_capture_start = std::time::Instant::now();
     let mut capture_guard = state.audio_capture.lock().map_err(|e| e.to_string())?;
@@ -1650,6 +1658,13 @@ async fn start_vad_recording(app: AppHandle, scene_id: String) -> Result<(), Str
         }
     };
     info!("[TIMING] [Main] 获取/创建 AudioCapture 后 - elapsed: {}ms", start_time.elapsed().as_millis());
+
+    capture
+        .set_input_source(input_source)
+        .map_err(|e| format!("Failed to apply audio input source: {}", e))?;
+    capture
+        .set_mix_weights(mix_weights.system, mix_weights.mic)
+        .map_err(|e| format!("Failed to apply audio mix weights: {}", e))?;
 
     // 【新设计】发送麦克风初始化事件，让前端显示红灯 + 灰色波浪
     if let Err(e) = app.emit("microphone-initializing", ()) {
@@ -1668,6 +1683,11 @@ async fn start_vad_recording(app: AppHandle, scene_id: String) -> Result<(), Str
         return Err(format!("Failed to open microphone: {}", e));
     }
     info!("[TIMING] [Main] 调用 capture.open() 后 - elapsed: {}ms (open耗时: {}ms)", start_time.elapsed().as_millis(), open_start.elapsed().as_millis());
+
+    capture
+        .set_dual_track(dual_track_enabled)
+        .map_err(|e| format!("Failed to apply dual-track mode: {}", e))?;
+    info!("[Capture] Applied dual-track mode before Start: {}", dual_track_enabled);
 
     // Apply streaming mode setting
     if streaming_enabled {

@@ -37,40 +37,11 @@ const NX_DEVICERALTKEYMASK: u64 = 0x00000040;
 const NX_DEVICELCMDKEYMASK: u64 = 0x00000008;
 const NX_DEVICERCMDKEYMASK: u64 = 0x00000010;
 
-/// 是否已清理过失效的「输入监控」授权条目（每个进程只清理一次，
-/// 避免反复重置用户刚在系统设置里做的授权）
-static LISTEN_RESET_DONE: AtomicBool = AtomicBool::new(false);
-
-/// 清理可能失效的「输入监控」授权条目（通过官方 tccutil，无需管理员权限）。
-/// 条目失效（如应用签名变更）时，系统设置里的开关看起来已打开但实际不生效；
-/// 重置后下次创建 tap 会让系统重新注册当前二进制并弹出授权引导。
-fn reset_listen_event_grant() {
-    if LISTEN_RESET_DONE.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    let identifier = APP_HANDLE
-        .lock()
-        .ok()
-        .and_then(|guard| guard.as_ref().map(|app| app.config().identifier.clone()))
-        .unwrap_or_else(|| "com.miaohua.desktop".to_string());
-    match std::process::Command::new("/usr/bin/tccutil")
-        .args(["reset", "ListenEvent", &identifier])
-        .status()
-    {
-        Ok(status) if status.success() => {
-            tracing::info!("[Keyhook] Reset stale Input Monitoring entry for {}", identifier);
-        }
-        Ok(status) => tracing::error!("[Keyhook] tccutil reset ListenEvent failed: {}", status),
-        Err(e) => tracing::error!("[Keyhook] Failed to run tccutil: {}", e),
-    }
-}
-
 /// 启动键盘钩子线程
 pub fn start_hook_thread() {
     std::thread::spawn(|| {
         unsafe {
-            // 无权限（或授权条目失效）时 tap 创建会失败：清理失效条目后重试一次，
-            // 重试会让系统重新注册当前二进制并弹出「输入监控」授权引导
+            // 只尝试创建一次；失败时保留系统授权状态，并提示用户检查系统设置。
             let create_tap = || {
                 CGEventTap::new(
                     CGEventTapLocation::HID,
@@ -86,7 +57,8 @@ pub fn start_hook_thread() {
                             return Some(event.to_owned());
                         }
 
-                        let keycode = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE);
+                        let keycode =
+                            event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE);
 
                         // macOS 键码映射
                         let key_name = match keycode {
@@ -162,11 +134,14 @@ pub fn start_hook_thread() {
 
                         if let Ok(guard) = APP_HANDLE.lock() {
                             if let Some(app) = guard.as_ref() {
-                                emit_key_event(app, crate::KeyEventPayload {
-                                    keycode: key_name.to_string(),
-                                    raw_code: keycode as u32,
-                                    event_type: event_type.to_string(),
-                                });
+                                emit_key_event(
+                                    app,
+                                    crate::KeyEventPayload {
+                                        keycode: key_name.to_string(),
+                                        raw_code: keycode as u32,
+                                        event_type: event_type.to_string(),
+                                    },
+                                );
                             }
                         }
 
@@ -176,16 +151,7 @@ pub fn start_hook_thread() {
                 )
             };
 
-            let tap = match create_tap() {
-                Ok(tap) => Ok(tap),
-                Err(_) => {
-                    tracing::error!(
-                        "Failed to create the keyboard event tap; resetting stale Input Monitoring entry and retrying"
-                    );
-                    reset_listen_event_grant();
-                    create_tap()
-                }
-            };
+            let tap = create_tap();
 
             match tap {
                 Ok(stream) => {

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { Scene } from '../types';
 import SceneForm from './SceneForm';
 import ShortcutErrorModal from './ShortcutErrorModal';
-import ConfirmModal from './ui/ConfirmModal';
+import { ConfirmModal } from '@goodsay/ui';
 import { extractShortcutFromEvent, parseShortcutForDisplay } from '../utils/keyboard';
 import { getSceneNameFromPromptType } from '../utils/i18n';
 import { getLlmPromptPresets } from '../services/llm';

@@ -17,7 +17,7 @@ import { meetingService, subscribeMeeting } from './services/meeting';
 import { SettingsShortcut, SettingsSystem, SettingsPrompt, SettingsAbout, SettingsDictionary, SettingsAnnouncement } from './components/settings';
 import AboutMenu from './components/AboutMenu';
 import BackgroundDecor from './components/BackgroundDecor';
-import { useToast } from './components/ui/Toast';
+import { ConfirmModal, useToast } from '@goodsay/ui';
 import { detectNetworkStatusOnce, setNetworkStatus, type NetworkStatus } from './services/network';
 import { fetchAboutConfig, type AboutConfig } from './services/about';
 import { fetchAnnouncements, type AnnouncementsResult } from './services/announcement';
@@ -29,7 +29,6 @@ import { useRecorder } from './hooks/useRecorder';
 import MemoryErrorDialog from './components/MemoryErrorDialog';
 import PermissionRestartDialog from './components/PermissionRestartDialog';
 import ActivationPage from './components/ActivationPage';
-import ConfirmModal from './components/ui/ConfirmModal';
 import { ensureDeviceId, getActivationState, saveActivationState, verifyActivation, getTrialState, enterTrial, clearTrial, deactivate, type ActivationState, type VerifyResult } from './services/activation';
 import {
   recordPerformance,
@@ -442,7 +441,7 @@ function App() {
   }, []);
 
   // Check signature change on startup (macOS only)
-  // Detects if app signature changed (ad-hoc signing), clears old permission entries
+  // Detects if app signature changed; system permissions remain user-controlled.
   useEffect(() => {
     const checkSignature = async () => {
       try {
@@ -451,7 +450,7 @@ function App() {
 
         const changed = await invoke<boolean>('check_signature_changed');
         if (changed) {
-          log.info('[Signature] App signature changed, old permission entries cleared');
+          log.info('[Signature] App signature changed; check macOS permissions if needed');
         }
       } catch (error) {
         log.error('Signature check failed: ' + String(error));
@@ -1308,7 +1307,7 @@ function App() {
       log.info(`Timing - ${step}: ${duration}ms`);
       return Date.now();
     };
-    let totalStart = Date.now();
+    const totalStart = Date.now();
 
     try {
       // Use ref to get current recorder
@@ -2272,9 +2271,7 @@ function App() {
               <div className="flex flex-col items-center">
                 {activationPhase === 'ok' ? (
                   <div className="w-[420px] max-w-[92vw] bg-white/60 backdrop-blur-xl border border-gray-200 rounded-2xl shadow-xl p-10 text-center">
-                    <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-brand to-brand-deep flex items-center justify-center mb-4 mx-auto">
-                      <span className="text-brand-deep text-xl font-bold">G</span>
-                    </div>
+                    <LogoIcon className="w-12 h-12 rounded-xl mb-4 mx-auto object-contain" />
                     <h2 className="text-lg font-semibold text-brand">已激活</h2>
                     <p className="mt-2 text-sm text-brand/80">当前设备已通过激活码激活，可正常使用全部功能。</p>
                     <p className="mt-4 text-xs text-brand/60">设备 ID：{deviceId}</p>

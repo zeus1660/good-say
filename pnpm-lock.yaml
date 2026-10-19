@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@goodsay/ui':
+        specifier: 0.1.0
+        version: link:packages/goodsay-ui
       '@tauri-apps/api':
         specifier: ~2.10.0
         version: 2.10.1
@@ -102,6 +105,19 @@ importers:
       vite:
         specifier: ^5.2.0
         version: 5.4.21
+
+  packages/goodsay-ui:
+    dependencies:
+      react:
+        specifier: '>=18.2.0 <20'
+        version: 18.3.1
+    devDependencies:
+      '@types/react':
+        specifier: ^18.2.66
+        version: 18.3.31
+      typescript:
+        specifier: ^5.2.2
+        version: 5.9.3
 
 packages:
 

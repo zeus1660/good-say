@@ -5,7 +5,7 @@ import { getProviderList, saveProviderConfig } from '../services/llm';
 import { loadConfig, saveConfig } from '../services/config';
 import { createLogger } from '../services/log';
 import ProviderConfigModal from './ProviderConfigModal';
-import { useToast } from './ui/Toast';
+import { useToast } from '@goodsay/ui';
 
 const log = createLogger('ProviderPanel');
 

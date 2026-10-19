@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { HistoryRecord } from '../types';
-import { useToast } from './ui/Toast';
+import { useToast } from '@goodsay/ui';
 import { createLogger } from '../services/log';
 
 // 创建日志记录器

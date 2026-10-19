@@ -4,13 +4,16 @@
   "version": "1.0.1",
   "type": "module",
   "scripts": {
+    "predev": "npm run build --workspace @goodsay/ui",
     "dev": "vite",
+    "prebuild": "npm run build --workspace @goodsay/ui",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@goodsay/ui": "0.1.0",
     "@tauri-apps/api": "~2.10.0",
     "@tauri-apps/plugin-dialog": "2.6.0",
     "@tauri-apps/plugin-fs": "2.4.5",
@@ -45,6 +48,9 @@
     "typescript": "^5.2.2",
     "vite": "^5.2.0"
   },
+  "workspaces": [
+    "packages/*"
+  ],
   "allowScripts": {
     "esbuild@0.21.5": true,
     "fsevents@2.3.3": true

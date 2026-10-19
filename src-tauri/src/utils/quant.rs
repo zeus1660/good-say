@@ -11,7 +11,7 @@
 /// Returns 0 for unknown quantization versions.
 ///
 /// Priority ordering (from highest to lowest):
-/// ```
+/// ```text
 /// F32 > F16 > BF16 > Q8_0 > Q6_K > Q5_K_M > Q5_K_S > Q5_0 > Q4_K_M > Q4_K_S > Q4_0 > Q3_K_M > Q3_K_L > Q3_K_S > Q2_K
 /// ```
 pub fn quant_priority(quant: &str) -> u8 {
@@ -40,6 +40,7 @@ pub fn quant_priority(quant: &str) -> u8 {
 ///
 /// # Examples
 /// ```
+/// use goodsay::utils::quant::higher_quant;
 /// assert_eq!(higher_quant("Q5_K_M", "Q4_0"), "Q5_K_M");
 /// assert_eq!(higher_quant("Q8_0", "Q5_K_M"), "Q8_0");
 /// ```
@@ -68,8 +69,21 @@ pub fn is_valid_quant(quant: &str) -> bool {
     };
     matches!(
         quant_lower.as_str(),
-        "q8_0" | "q6_k" | "q5_k_m" | "q5_k_s" | "q5_0" | "q4_k_m" | "q4_k_s" | "q4_0"
-            | "q3_k_m" | "q3_k_l" | "q3_k_s" | "q2_k" | "f32" | "f16" | "bf16"
+        "q8_0"
+            | "q6_k"
+            | "q5_k_m"
+            | "q5_k_s"
+            | "q5_0"
+            | "q4_k_m"
+            | "q4_k_s"
+            | "q4_0"
+            | "q3_k_m"
+            | "q3_k_l"
+            | "q3_k_s"
+            | "q2_k"
+            | "f32"
+            | "f16"
+            | "bf16"
     )
 }
 
@@ -81,6 +95,7 @@ pub fn is_valid_quant(quant: &str) -> bool {
 ///
 /// # Examples
 /// ```
+/// use goodsay::utils::quant::sanitize_quant_label;
 /// assert_eq!(sanitize_quant_label("fp16 原始"), "fp16");
 /// assert_eq!(sanitize_quant_label("q8_0"), "q8_0");
 /// assert_eq!(sanitize_quant_label(""), "");
@@ -97,6 +112,7 @@ pub fn sanitize_quant_label(quant: &str) -> &str {
 ///
 /// # Examples
 /// ```
+/// use goodsay::utils::quant::normalize_quant;
 /// assert_eq!(normalize_quant("fp16 原始"), "F16");
 /// assert_eq!(normalize_quant("fp16"), "F16");
 /// assert_eq!(normalize_quant("q8_0"), "Q8_0");
@@ -119,6 +135,7 @@ pub fn normalize_quant(quant: &str) -> String {
 ///
 /// # Examples
 /// ```
+/// use goodsay::utils::quant::extract_quant_suffix;
 /// assert_eq!(extract_quant_suffix("parakeet-unified-en-0.6b-Q8_0"), Some("Q8_0".to_string()));
 /// assert_eq!(extract_quant_suffix("parakeet-unified-en-0.6b"), None);
 /// assert_eq!(extract_quant_suffix("qwen3-asr-1.7b-q5_k_m"), Some("Q5_K_M".to_string()));
@@ -165,6 +182,7 @@ pub fn extract_quant_suffix(model_id: &str) -> Option<String> {
 ///
 /// # Examples
 /// ```
+/// use goodsay::utils::quant::extract_quant_from_filename;
 /// assert_eq!(extract_quant_from_filename("qwen3-asr-1.7b-q5_k_m.gguf"), Some("Q5_K_M".to_string()));
 /// assert_eq!(extract_quant_from_filename("model.gguf"), None);  // Invalid format
 /// assert_eq!(extract_quant_from_filename("my-model-v1.gguf"), None);  // Unknown quantization
@@ -180,7 +198,10 @@ pub fn extract_quant_from_filename(filename: &str) -> Option<String> {
     let potential_quant = &name[last_dash + 1..];
 
     // 容忍中文标签（如 "fp16 原始"），仅校验空白前的量化 token
-    let quant_token = potential_quant.split_whitespace().next().unwrap_or(potential_quant);
+    let quant_token = potential_quant
+        .split_whitespace()
+        .next()
+        .unwrap_or(potential_quant);
 
     // Validate if it's a known quantization version
     if is_valid_quant(quant_token) {

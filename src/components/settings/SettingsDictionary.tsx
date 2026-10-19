@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { saveUserDictionary } from '../../services/dictionary';
 import { createLogger } from '../../services/log';
-import { useToast } from '../ui/Toast';
+import { useToast } from '@goodsay/ui';
 import type { AppConfig, UserDictionary } from '../../types';
 
 // 创建日志记录器

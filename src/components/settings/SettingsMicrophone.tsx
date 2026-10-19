@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { getMicrophones, requestMicrophonePermission } from '../../services/audio';
 import type { MicrophoneDevice, AppConfig } from '../../types';
 import { createLogger } from '../../services/log';
-import { useToast } from '../ui/Toast';
+import { useToast } from '@goodsay/ui';
 import InputSourceSelector from './InputSourceSelector';
 
 // 创建日志记录器

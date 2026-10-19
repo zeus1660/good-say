@@ -15,6 +15,7 @@ pub use quant::{
 ///
 /// # Examples
 /// ```
+/// use goodsay::utils::get_base_model_id;
 /// assert_eq!(get_base_model_id("sensevoice-small-q8_0"), "sensevoice-small");
 /// assert_eq!(get_base_model_id("parakeet-unified-en-0.6b-F16"), "parakeet-unified-en-0.6b");
 /// assert_eq!(get_base_model_id("Qwen3-ASR-1.7B-Q5_K_M"), "qwen3-asr-1.7b");
@@ -68,18 +69,39 @@ mod tests {
     #[test]
     fn test_base_model_id_extraction() {
         // Valid quantization suffixes (from is_valid_quant)
-        assert_eq!(get_base_model_id("sensevoice-small-q8_0"), "sensevoice-small");
-        assert_eq!(get_base_model_id("parakeet-unified-en-0.6b-F16"), "parakeet-unified-en-0.6b");
+        assert_eq!(
+            get_base_model_id("sensevoice-small-q8_0"),
+            "sensevoice-small"
+        );
+        assert_eq!(
+            get_base_model_id("parakeet-unified-en-0.6b-F16"),
+            "parakeet-unified-en-0.6b"
+        );
         assert_eq!(get_base_model_id("Qwen3-ASR-1.7B-Q5_K_M"), "qwen3-asr-1.7b");
         assert_eq!(get_base_model_id("model_q8_0"), "model");
-        assert_eq!(get_base_model_id("cohere-transcribe-03-2026-BF16"), "cohere-transcribe-03-2026");
-        assert_eq!(get_base_model_id("cohere-transcribe-03-2026-bf16"), "cohere-transcribe-03-2026");
+        assert_eq!(
+            get_base_model_id("cohere-transcribe-03-2026-BF16"),
+            "cohere-transcribe-03-2026"
+        );
+        assert_eq!(
+            get_base_model_id("cohere-transcribe-03-2026-bf16"),
+            "cohere-transcribe-03-2026"
+        );
 
         // File extensions
-        assert_eq!(get_base_model_id("sensevoice-small-q8_0.gguf"), "sensevoice-small");
+        assert_eq!(
+            get_base_model_id("sensevoice-small-q8_0.gguf"),
+            "sensevoice-small"
+        );
         assert_eq!(get_base_model_id("model-q4_0.bin"), "model");
-        assert_eq!(get_base_model_id("cohere-transcribe-03-2026-BF16.gguf"), "cohere-transcribe-03-2026");
-        assert_eq!(get_base_model_id("whisper base-fp16 原始.gguf"), "whisper base"); // 容忍中文标签
+        assert_eq!(
+            get_base_model_id("cohere-transcribe-03-2026-BF16.gguf"),
+            "cohere-transcribe-03-2026"
+        );
+        assert_eq!(
+            get_base_model_id("whisper base-fp16 原始.gguf"),
+            "whisper base"
+        ); // 容忍中文标签
 
         // No quantization suffix (or unknown suffix)
         assert_eq!(get_base_model_id("sensevoice-small"), "sensevoice-small");

@@ -465,7 +465,9 @@ pub fn get_model_backend(model_id: &str) -> BackendType {
             if let Some(backend) = preset.backend {
                 log::debug!(
                     "[get_model_backend] Matched '{}' to preset '{}' via base name '{}'",
-                    model_id, preset.id, base_id
+                    model_id,
+                    preset.id,
+                    base_id
                 );
                 return backend;
             }
@@ -509,14 +511,12 @@ mod tests {
             "Qwen3-ASR 1.7B".to_string(),
             "1.7GB".to_string(),
             BackendType::TranscribeCpp,
-            vec![
-                DownloadSourceInfo {
-                    name: "HuggingFace".to_string(),
-                    url: "https://huggingface.co/test/qwen3-asr".to_string(),
-                    is_china_accessible: true,
-                    priority: 0,
-                },
-            ],
+            vec![DownloadSourceInfo {
+                name: "HuggingFace".to_string(),
+                url: "https://huggingface.co/test/qwen3-asr".to_string(),
+                is_china_accessible: true,
+                priority: 0,
+            }],
             vec!["zh".to_string(), "en".to_string()],
             Some("Chinese SOTA ASR model".to_string()),
             Some(true),  // supports_auto_detect
@@ -708,12 +708,10 @@ mod tests {
 
     #[test]
     fn test_find_preset_by_id() {
-        // Should find at least one ASR preset
-        let asr_preset = find_asr_preset_by_id("Qwen3-ASR-1.7B");
-        assert!(asr_preset.is_some());
-        assert!(asr_preset.unwrap().is_asr());
+        // ASR catalog is server supplied and is empty until loaded in unit tests.
+        assert!(find_asr_preset_by_id("Qwen3-ASR-1.7B").is_none());
 
-        // Should find at least one LLM preset
+        // LLM presets remain bundled with the client.
         let llm_preset = find_llm_preset_by_id("Qwen3-4B-Instruct-2507-Q4_K_M");
         assert!(llm_preset.is_some());
         assert!(llm_preset.unwrap().is_llm());
@@ -757,20 +755,11 @@ mod tests {
             "parakeet-unified-en-0.6b"
         );
         // Model without quantization suffix
-        assert_eq!(
-            get_base_model_id("sensevoice-small"),
-            "sensevoice-small"
-        );
+        assert_eq!(get_base_model_id("sensevoice-small"), "sensevoice-small");
         // qwen with lowercase
-        assert_eq!(
-            get_base_model_id("qwen3-asr-1.7b-q4_0"),
-            "qwen3-asr-1.7b"
-        );
+        assert_eq!(get_base_model_id("qwen3-asr-1.7b-q4_0"), "qwen3-asr-1.7b");
         // qwen with uppercase (now returns lowercase for case-insensitive matching)
-        assert_eq!(
-            get_base_model_id("Qwen3-ASR-1.7B-Q4_0"),
-            "qwen3-asr-1.7b"
-        );
+        assert_eq!(get_base_model_id("Qwen3-ASR-1.7B-Q4_0"), "qwen3-asr-1.7b");
     }
 
     #[test]

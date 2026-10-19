@@ -25,9 +25,8 @@ import {
   openModelsDirectory,
 } from '../services/downloader';
 import type { DownloadedModelInfo } from '../services/downloader';
-import { useToast } from './ui/Toast';
+import { ConfirmModal, useToast } from '@goodsay/ui';
 import { Info } from 'lucide-react';
-import ConfirmModal from './ui/ConfirmModal';
 import AsrModelList, { getDefaultQuant } from './AsrModelList';
 import { getFullModelId } from '../types';
 

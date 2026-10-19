@@ -76,8 +76,12 @@ src-tauri/nul
 # 测试目录（本地测试程序）
 test/
 
-# 依赖包（上传到平台，不加入版本管理）
-packages/
+# 依赖包（上传到平台，不加入版本管理）；保留仓库内的公共 UI 源码包
+packages/*
+!packages/goodsay-ui/
+!packages/goodsay-ui/**
+packages/goodsay-ui/node_modules/
+packages/goodsay-ui/dist/
 
 # 临时文件目录
 temp_download/
@@ -109,4 +113,3 @@ SEO/
 
 #本地脚本
 scripts/
-

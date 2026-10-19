@@ -51,6 +51,11 @@ fn soundex(s: &str) -> String {
     if chars.is_empty() {
         return "".to_string();
     }
+    // Soundex is defined for Latin letters; don't emit misleading codes for
+    // Chinese or other non-ASCII input.
+    if !chars.iter().all(|c| c.is_ascii_alphabetic()) {
+        return "".to_string();
+    }
 
     // 保留首字母
     let first = chars[0].to_ascii_uppercase();
@@ -205,7 +210,7 @@ impl DictionaryMatcher {
         for entry in &self.entries {
             // 检查词条本身
             let score = self.calculate_score(&word_lower, &entry.word);
-            if score < self.threshold {
+            if score <= self.threshold {
                 match &best_match {
                     None => best_match = Some((entry.word.clone(), score)),
                     Some((_, best_score)) if score < *best_score => {
@@ -218,7 +223,7 @@ impl DictionaryMatcher {
             // 检查别名
             for alias in &entry.aliases {
                 let alias_score = self.calculate_score(&word_lower, alias);
-                if alias_score < self.threshold {
+                if alias_score <= self.threshold {
                     match &best_match {
                         None => best_match = Some((entry.word.clone(), alias_score)),
                         Some((_, best_score)) if alias_score < *best_score => {
@@ -253,7 +258,7 @@ impl DictionaryMatcher {
                     continue;
                 }
                 let score = distance as f32 / target_len as f32;
-                if score < self.threshold {
+                if score <= self.threshold {
                     match &best_match {
                         None => best_match = Some((entry.word.clone(), score)),
                         Some((_, best_score)) if score < *best_score => {
@@ -337,8 +342,8 @@ mod tests {
         assert_eq!(soundex("Rupert"), "R163");
         assert_eq!(soundex("Rubin"), "R150");
         // 中文 Soundex 测试 - 中文不应该获得发音优惠
-        assert_eq!(soundex("你好"), "N000");
-        assert_eq!(soundex("你好呀"), "N000");
+        assert_eq!(soundex("你好"), "");
+        assert_eq!(soundex("你好呀"), "");
     }
 
     #[test]
@@ -409,7 +414,7 @@ mod tests {
         // 验证得分计算：使用字符数而非字节
         // "你好今天天气很好" vs "你好": 距离=8, max_len=10 (字符), 得分=0.8
         let score = matcher.calculate_score("你好今天天气很好", "你好");
-        // 期望：8/10 = 0.8 (不再应用 Soundex 优惠)
-        assert!((score - 0.8).abs() < 0.01);
+        // 期望：6 个字符差异 / 8 个字符 = 0.75 (不应用 Soundex 优惠)
+        assert!((score - 0.75).abs() < 0.01);
     }
 }

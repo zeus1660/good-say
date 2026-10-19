@@ -15,7 +15,7 @@ import AsrModelSelectModal from './AsrModelSelectModal';
 import ShortcutErrorModal from './ShortcutErrorModal';
 import SceneForm from './SceneForm';
 import { Tutorial } from './Tutorial';
-import { useToast } from './ui/Toast';
+import { useToast } from '@goodsay/ui';
 import { createLogger } from '../services/log';
 
 const log = createLogger('HomePanelV2');

@@ -115,7 +115,8 @@ export async function listReportFolders(dir: string): Promise<ReportFolderItem[]
   const entries = await invoke<ReportFsEntry[]>('list_report_files', { dir });
   const folders: ReportFolderItem[] = [];
   for (const e of entries) {
-    if (!e.is_dir) continue;
+    // 音频是 meeting 下的专用录音归档目录，不应作为报告主题展示。
+    if (!e.is_dir || e.name === '音频') continue;
     const folderPath = `${dir.replace(/\/+$/, '')}/${e.name}`;
     let latest = 0;
     let scene: MeetingSceneType | undefined;

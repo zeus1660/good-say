@@ -4,7 +4,7 @@ import type { UserPromptType, UserPromptPresets } from '../../types';
 import { getLlmPromptPresets, saveLlmPromptPresets } from '../../services/llm';
 import { fetchOfficialPrompts, type ScenePrompt } from '../../services/prompts';
 import { createLogger } from '../../services/log';
-import { useToast } from '../ui/Toast';
+import { useToast } from '@goodsay/ui';
 
 const log = createLogger('SettingsPrompt');
 

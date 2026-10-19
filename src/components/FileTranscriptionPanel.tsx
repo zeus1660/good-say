@@ -4,7 +4,7 @@ import FileUploadArea from './FileUploadArea';
 import type { FileTranscriptionRecord, AppConfig } from '../types';
 import { loadFileTranscriptionHistory, transcribeAudioFile, createFileTranscriptionRecord } from '../services/fileTranscription';
 import { loadConfig } from '../services/config';
-import { useToast } from './ui/Toast';
+import { useToast } from '@goodsay/ui';
 
 type TabType = 'pending' | 'history';
 type TranscriptionStatus = 'idle' | 'transcribing' | 'completed' | 'error';

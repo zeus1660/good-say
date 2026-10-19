@@ -1,25 +1,24 @@
-//! macOS 辅助功能（Accessibility）与输入监控（Input Monitoring）权限检查与自愈
+//! macOS 辅助功能（Accessibility）与输入监控（Input Monitoring）权限检查
 //!
 //! 背景：
 //! - 全局键盘监听（keyhook 的 CGEventTap）需要「输入监控」权限；
 //!   向其他应用模拟 ⌘V 粘贴（enigo / CGEventPost）需要「辅助功能」权限。
 //! - TCC 按应用签名身份记忆授权：ad-hoc 签名的应用每次构建指纹都不同，
 //!   旧版本的授权对新版本无效，残留条目还会让系统设置里的开关"看起来已打开"。
-//! - 这里提供静默检查、以及"清理失效条目 + 触发系统重新注册"的自愈能力：
-//!   用户在系统设置里只需要拨动一次开关，无需手动删除再重新添加。
+//! - 权限状态只做静默检查；系统授权只由用户在系统设置或明确点击授权操作时变更。
 //!
 //! 注意：两个权限是独立的，需要分别授权！
 //!
 //! 输入监控权限的检查由 keyhook 插件处理（通过尝试创建 CGEventTap），
-//! 本模块只负责辅助功能权限和重置输入监控条目。
+//! 本模块只负责辅助功能权限检查和用户主动触发的输入监控重置。
 //!
 //! 签名检测：
 //! - ad-hoc 签名的应用每次构建签名都会变化
-//! - 签名变化后，旧的授权条目失效，需要清理
-//! - 通过对比存储的签名和当前签名，判断是否需要清理
+//! - 签名变化可能影响旧授权状态；应用记录变化并提示用户检查系统设置
+//! - 应用启动或权限检查时不自动重置系统授权
 
-use std::path::PathBuf;
 use std::fs;
+use std::path::PathBuf;
 
 /// 获取应用配置目录（用于存储签名文件）
 fn get_signature_file_path() -> Option<PathBuf> {
@@ -107,48 +106,39 @@ fn save_signature(signature: &str) -> Option<()> {
     fs::write(path, signature).ok()
 }
 
-/// 清理旧的授权条目
+/// 记录签名变化并提示用户检查权限；不改动系统授权。
 #[cfg(target_os = "macos")]
-fn clear_old_permissions() {
-    // 获取应用标识符
+fn note_permissions_may_need_review() {
     let identifier = get_app_identifier();
-
-    // 清理输入监控权限
-    reset_tcc_service("ListenEvent", &identifier);
-
-    // 清理辅助功能权限
-    reset_tcc_service("Accessibility", &identifier);
-
-    log::info!("[Signature] Cleared old permissions for: {}", identifier);
-
-    // 注意：不在这里触发授权弹窗，等前端检测到未授权后由用户主动触发
+    log::warn!("[Signature] Permissions for {} were left unchanged; review them in System Settings if needed", identifier);
 }
 
-/// 非 macOS 平台无需清理
-#[cfg(not(target_os = "macos"))]
-fn clear_old_permissions() {}
-
-/// 获取应用标识符（用于 tccutil）
-/// 从 Info.plist 读取真实的 Bundle Identifier
+/// 获取应用标识符用于权限诊断日志。
+/// 从 Info.plist 读取真实的 Bundle Identifier。
 #[cfg(target_os = "macos")]
 fn get_app_identifier() -> String {
     // 获取当前应用的路径
-    if let Some(app_path) = std::env::current_exe()
-        .ok()
-        .and_then(|p| {
-            p.ancestors()
-                .find(|p| p.extension().map(|e| e == "app").unwrap_or(false))
-                .map(|p| p.to_path_buf())
-        })
-    {
+    if let Some(app_path) = std::env::current_exe().ok().and_then(|p| {
+        p.ancestors()
+            .find(|p| p.extension().map(|e| e == "app").unwrap_or(false))
+            .map(|p| p.to_path_buf())
+    }) {
         // 从 Info.plist 读取 CFBundleIdentifier
         let info_plist_path = app_path.join("Contents").join("Info.plist");
-        log::info!("[Signature] Looking for Info.plist at: {:?}", info_plist_path);
+        log::info!(
+            "[Signature] Looking for Info.plist at: {:?}",
+            info_plist_path
+        );
 
         if info_plist_path.exists() {
             // 使用 plutil 命令解析 plist
             if let Ok(output) = std::process::Command::new("/usr/bin/plutil")
-                .args(["-extract", "CFBundleIdentifier", "raw", &info_plist_path.to_string_lossy()])
+                .args([
+                    "-extract",
+                    "CFBundleIdentifier",
+                    "raw",
+                    &info_plist_path.to_string_lossy(),
+                ])
                 .output()
             {
                 let bundle_id = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -162,7 +152,10 @@ fn get_app_identifier() -> String {
         // 如果读取失败，从 .app 路径提取应用名称作为后备
         if let Some(name) = app_path.file_stem() {
             let fallback_id = format!("com.{}", name.to_string_lossy());
-            log::info!("[Signature] Using fallback Bundle ID from app name: {}", fallback_id);
+            log::info!(
+                "[Signature] Using fallback Bundle ID from app name: {}",
+                fallback_id
+            );
             return fallback_id;
         }
     }
@@ -172,8 +165,8 @@ fn get_app_identifier() -> String {
     "com.miaohua.desktop".to_string()
 }
 
-/// 检查签名是否变化，如果变化则清理旧授权条目
-/// 返回 true 表示签名变化（已执行清理）
+/// 检查签名是否变化；变化时提示用户检查权限，但不自动清理系统授权。
+/// 返回 true 表示签名变化。
 /// 返回 false 表示签名未变化
 #[cfg(target_os = "macos")]
 pub fn check_signature_changed() -> bool {
@@ -181,8 +174,8 @@ pub fn check_signature_changed() -> bool {
     let current_sig = match get_current_signature() {
         Some(sig) => sig,
         None => {
-            // 获取签名失败，按保守策略处理（不清理）
-            log::warn!("[Signature] Failed to get current signature, skip clearing");
+            // 获取签名失败时不触碰系统授权。
+            log::warn!("[Signature] Failed to get current signature, skip permission changes");
             return false;
         }
     };
@@ -194,26 +187,29 @@ pub fn check_signature_changed() -> bool {
     let changed = match &stored_sig {
         Some(stored) => {
             // 有历史签名，对比是否变化
-            log::info!("[Signature] Comparing signatures:\n  Stored: {}\n  Current: {}", stored, current_sig);
+            log::info!(
+                "[Signature] Comparing signatures:\n  Stored: {}\n  Current: {}",
+                stored,
+                current_sig
+            );
             stored != &current_sig
         }
         None => {
-            // 无历史签名（新安装），视为"变化"，执行清理
-            // 这是安全的，因为新安装没有旧授权需要清理
-            // 但可以确保签名文件被创建
-            log::info!("[Signature] No stored signature, treating as changed");
+            // 无历史签名（新安装），只记录当前签名，不清理系统授权。
+            log::info!("[Signature] No stored signature, recording current signature");
             true
         }
     };
 
     if changed {
-        log::info!("[Signature] Signature changed: {} -> {}",
+        log::info!(
+            "[Signature] Signature changed: {} -> {}",
             stored_sig.as_deref().unwrap_or("(none)"),
             current_sig
         );
 
-        // 清理旧的授权条目
-        clear_old_permissions();
+        // 签名变化可能需要用户检查权限，但不能静默修改系统授权。
+        note_permissions_may_need_review();
 
         // 保存当前签名
         if save_signature(&current_sig).is_none() {
@@ -223,13 +219,6 @@ pub fn check_signature_changed() -> bool {
         true
     } else {
         log::info!("[Signature] Signature unchanged: {}", current_sig);
-
-        // 即使签名未变化，也检查授权状态
-        // 如果辅助功能未授权，可能是之前用错误的 Bundle ID 清理失败
-        if !ax_is_trusted(false) {
-            log::info!("[Signature] Accessibility not granted, attempting to clear stale entries");
-            clear_old_permissions();
-        }
 
         false
     }
@@ -265,12 +254,16 @@ pub fn ax_is_trusted(prompt: bool) -> bool {
     };
     let options = CFDictionary::from_CFType_pairs(&[(key, value)]);
     let result = unsafe { AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef()) };
-    log::info!("[Permissions] ax_is_trusted(prompt={}) returned: {}", prompt, result);
+    log::info!(
+        "[Permissions] ax_is_trusted(prompt={}) returned: {}",
+        prompt,
+        result
+    );
     result
 }
 
 /// 通过官方 tccutil 清理指定服务的授权条目（无需管理员权限）。
-/// 只允许在确认当前未被信任时调用，避免误伤正常的授权。
+/// 仅供用户明确触发的重置操作使用，不可用于启动或静默权限检查。
 #[cfg(target_os = "macos")]
 pub fn reset_tcc_service(service: &str, identifier: &str) {
     match std::process::Command::new("/usr/bin/tccutil")
@@ -288,13 +281,12 @@ pub fn reset_tcc_service(service: &str, identifier: &str) {
 }
 
 /// 请求辅助功能权限（用户点击"去授权"时调用）。
-/// 清理工作已在 check_accessibility_permission 中完成，这里只负责触发系统弹窗。
+/// 不重置授权条目，只在用户主动操作时触发系统提示。
 /// 返回调用时刻的授权状态。
 #[cfg(target_os = "macos")]
 pub fn request_accessibility(_identifier: &str) -> bool {
     log::info!("[Permissions] request_accessibility called, triggering system prompt");
-    // 清理工作已在 check_accessibility_permission 中完成
-    // 直接触发系统弹窗，把当前应用注册到系统设置列表中
+    // 只触发系统提示，不重置授权条目。
     let result = ax_is_trusted(true);
     log::info!("[Permissions] ax_is_trusted(true) returned: {}", result);
     let final_status = ax_is_trusted(false);

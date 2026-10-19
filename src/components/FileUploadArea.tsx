@@ -53,6 +53,7 @@ export default function FileUploadArea({
             setIsDragging(false);
             break;
           case 'drop':
+          {
             setIsDragging(false);
             const paths = event.payload.paths;
             if (paths && paths.length > 0) {
@@ -64,6 +65,7 @@ export default function FileUploadArea({
               });
             }
             break;
+          }
         }
       });
     };

@@ -111,6 +111,11 @@ interface RustAppConfig {
 // ============== Rust Meeting 类型 ==============
 interface RustMeetingConfig {
   targetLanguage?: string;
+  sourceLanguage?: string;
+  micTargetLanguage?: string;
+  systemTargetLanguage?: string;
+  micSourceLanguage?: string;
+  systemSourceLanguage?: string;
   saveAudio?: boolean;
   reportFormat?: 'markdown' | 'text';
   reportDir?: string;
@@ -288,6 +293,11 @@ function convertConfigFromRust(rust: RustAppConfig): AppConfig {
     previewHeight: rust.previewHeight,
     meeting: rust.meeting ? {
       targetLanguage: rust.meeting.targetLanguage,
+      sourceLanguage: rust.meeting.sourceLanguage,
+      micTargetLanguage: rust.meeting.micTargetLanguage,
+      systemTargetLanguage: rust.meeting.systemTargetLanguage,
+      micSourceLanguage: rust.meeting.micSourceLanguage,
+      systemSourceLanguage: rust.meeting.systemSourceLanguage,
       saveAudio: rust.meeting.saveAudio,
       reportFormat: rust.meeting.reportFormat,
       reportDir: rust.meeting.reportDir,
@@ -346,12 +356,18 @@ function convertConfigToRust(config: AppConfig): RustAppConfig {
     previewHeight: config.previewHeight,
     meeting: config.meeting ? {
       targetLanguage: config.meeting.targetLanguage ?? 'zh',
+      sourceLanguage: config.meeting.sourceLanguage,
+      micTargetLanguage: config.meeting.micTargetLanguage,
+      systemTargetLanguage: config.meeting.systemTargetLanguage,
+      micSourceLanguage: config.meeting.micSourceLanguage,
+      systemSourceLanguage: config.meeting.systemSourceLanguage,
       saveAudio: config.meeting.saveAudio ?? false,
       reportFormat: config.meeting.reportFormat ?? 'markdown',
       reportDir: config.meeting.reportDir,
       asrModelId: config.meeting.asrModelId,
       meetingTopic: config.meeting.meetingTopic ?? '',
       meetingParticipants: config.meeting.meetingParticipants ?? '',
+      scene: config.meeting.scene ?? 'meeting',
     } : undefined,
     tutorialCompleted: config.tutorialCompleted,
     versionInfoUrl: config.versionInfoUrl,

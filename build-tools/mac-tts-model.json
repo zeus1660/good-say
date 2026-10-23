@@ -1,0 +1,18 @@
+{
+  "repo_id": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-4bit",
+  "revision": "0d6bb6fe33f92d47a507e23b9148940e8366ab5b",
+  "total_bytes": 1711328624,
+  "license": "apache-2.0 (model card; verify dependencies separately)",
+  "weights": [
+    {
+      "path": "model.safetensors",
+      "bytes": 1024490700,
+      "sha256": "07dcb37b323614af64624af687876edd5c9a8b442da2a7b549d62f9ba2770ec1"
+    },
+    {
+      "path": "speech_tokenizer/model.safetensors",
+      "bytes": 682293092,
+      "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258"
+    }
+  ]
+}

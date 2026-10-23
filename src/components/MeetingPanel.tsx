@@ -49,6 +49,8 @@ import {
   type AudioFileItem,
 } from '../services/reportLibrary';
 import { createLogger } from '../services/log';
+import MeetingVoicePrototypeControl from './MeetingVoicePrototypeControl';
+import { formatBilingualSubtitles, formatBilingualText, repairableSegmentCount, untranslatedSegmentCount, type SubtitleFormat } from '../services/meetingSubtitles';
 
 const log = createLogger('MeetingPanel');
 
@@ -69,12 +71,13 @@ const LANGUAGE_OPTIONS: { code: string; label: string }[] = [
 ];
 
 function fmtClock(ms: number): string {
-  // 防御：非有限数字（如 NaN / undefined 误传）时显示占位，避免 NaN:NaN
-  if (!Number.isFinite(ms) || ms < 0) return '--:--';
+  // 防御：非有限数字（如 NaN / undefined 误传）时显示占位。
+  if (!Number.isFinite(ms) || ms < 0) return '--:--:--';
   const totalSec = Math.max(0, Math.floor(ms / 1000));
-  const m = Math.floor(totalSec / 60);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor(totalSec / 60) % 60;
   const s = totalSec % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 /** 自绘圆形勾选框（多选状态） */
@@ -148,10 +151,6 @@ interface BatchDeletePayload {
   params: Record<string, string | number>;
 }
 
-/** 应用内快捷键提示文案（macOS 显示 ⌘，其他平台显示 Ctrl） */
-const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
-const MEETING_SHORTCUT_LABEL = IS_MAC ? '⌘⇧M' : 'Ctrl+Shift+M';
-
 /** 归类下拉「＋ 新建归类」的特殊值 */
 const NEW_CATEGORY_VALUE = '__new__';
 
@@ -161,12 +160,25 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
   const [state, setState] = useState<MeetingSessionState>(meetingService.getState());
   const [activeTab, setActiveTab] = useState<MeetingTab>('meeting');
   const [targetLanguage, setTargetLanguage] = useState('zh');
+  const [sourceLanguage, setSourceLanguage] = useState('auto');
+  const [micTargetLanguage, setMicTargetLanguage] = useState('zh');
+  const [systemTargetLanguage, setSystemTargetLanguage] = useState('zh');
+  const [micSourceLanguage, setMicSourceLanguage] = useState('auto');
+  const [systemSourceLanguage, setSystemSourceLanguage] = useState('auto');
   const [saveAudio, setSaveAudio] = useState(false);
   const [reportDir, setReportDir] = useState<string | undefined>(undefined);
   const [autoSavePath, setAutoSavePath] = useState<string | undefined>(undefined);
   const [configLoaded, setConfigLoaded] = useState(false);
+  const [startBusy, setStartBusy] = useState(false);
+  const [stopBusy, setStopBusy] = useState(false);
+  const [inputSourceSaving, setInputSourceSaving] = useState(false);
+  const [inputSourceReady, setInputSourceReady] = useState(false);
+  const [asrModelBusy, setAsrModelBusy] = useState(false);
+  const [dualTrackBusy, setDualTrackBusy] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [reportBusy, setReportBusy] = useState(false);
+  const [subtitleExportBusy, setSubtitleExportBusy] = useState(false);
+  const [subtitleRepairBusy, setSubtitleRepairBusy] = useState(false);
   const [asrModels, setAsrModels] = useState<AsrModelWithStatus[]>([]);
   const [meetingAsrModelId, setMeetingAsrModelId] = useState('');
   // 报告元信息（会议主题/参会人员）：会前/会中可提前编辑并持久化，生成报告时带入模板
@@ -234,11 +246,18 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
   // 保存弹窗归类：选中已有归类名（folder.name）或 NEW_CATEGORY_VALUE（新建）
   const [saveCategory, setSaveCategory] = useState<string>(NEW_CATEGORY_VALUE);
   const timerRef = useRef<number | null>(null);
+  const configWriteTail = useRef<Promise<void>>(Promise.resolve());
+  const startInFlight = useRef(false);
+  const stopInFlight = useRef(false);
+  const asrModelInFlight = useRef(false);
+  const dualTrackInFlight = useRef(false);
   // 双栏滚动跟随：默认跟随最新内容；用户上滑后暂停跟随，显示「回到最新」按钮
   const originScrollRef = useRef<HTMLDivElement | null>(null);
   const transScrollRef = useRef<HTMLDivElement | null>(null);
+  const moreActionsRef = useRef<HTMLDetailsElement | null>(null);
   const [follow, setFollow] = useState({ origin: true, trans: true });
   const [showJump, setShowJump] = useState({ origin: false, trans: false });
+  const [historyWindow, setHistoryWindow] = useState(100);
 
   // 订阅会话状态
   useEffect(() => {
@@ -289,6 +308,11 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
         const cfg = await loadConfig();
         const m = cfg.meeting;
         if (m?.targetLanguage) setTargetLanguage(m.targetLanguage);
+        setSourceLanguage(m?.sourceLanguage || 'auto');
+        setMicTargetLanguage(m?.micTargetLanguage || m?.targetLanguage || 'zh');
+        setSystemTargetLanguage(m?.systemTargetLanguage || m?.targetLanguage || 'zh');
+        setMicSourceLanguage(m?.micSourceLanguage || 'auto');
+        setSystemSourceLanguage(m?.systemSourceLanguage || 'auto');
         if (typeof m?.saveAudio === 'boolean') setSaveAudio(m.saveAudio);
         if (m?.reportDir) setReportDir(m.reportDir);
         if (m?.asrModelId) setMeetingAsrModelId(m.asrModelId);
@@ -344,6 +368,27 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
     };
   }, [state.active, state.startedAt]);
 
+  useEffect(() => setHistoryWindow(100), [state.startedAt]);
+
+  useEffect(() => {
+    const closeOnOutside = (event: PointerEvent) => {
+      if (moreActionsRef.current && !moreActionsRef.current.contains(event.target as Node)) {
+        moreActionsRef.current.open = false;
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && moreActionsRef.current?.open) {
+        moreActionsRef.current.open = false;
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, []);
+
   // 新内容到达时若该栏处于跟随状态，自动滚动到底部
   useEffect(() => {
     if (follow.origin && originScrollRef.current) {
@@ -359,8 +404,9 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
     return (e: React.UIEvent<HTMLDivElement>) => {
       const el = e.currentTarget;
       const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-      setFollow((f) => ({ ...f, [which]: nearBottom }));
-      setShowJump((j) => ({ ...j, [which]: !nearBottom && el.scrollHeight > el.clientHeight + 4 }));
+      setFollow((f) => f[which] === nearBottom ? f : { ...f, [which]: nearBottom });
+      const show = !nearBottom && el.scrollHeight > el.clientHeight + 4;
+      setShowJump((j) => j[which] === show ? j : { ...j, [which]: show });
     };
   }
 
@@ -372,49 +418,69 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
     setShowJump((j) => ({ ...j, [which]: false }));
   }
 
+  function queueConfigWrite(work: () => Promise<void>): Promise<void> {
+    const task = configWriteTail.current.then(work, work);
+    configWriteTail.current = task.catch(() => undefined);
+    return task;
+  }
+
   /** 持久化 meeting 配置段（含报告存储位置、会议元信息、场景预设） */
-  async function persistConfig(next: {
+  function persistConfig(next: {
     targetLanguage: string;
+    sourceLanguage?: string;
+    micTargetLanguage?: string;
+    systemTargetLanguage?: string;
+    micSourceLanguage?: string;
+    systemSourceLanguage?: string;
     saveAudio: boolean;
     reportDir?: string;
     meetingTopic?: string;
     meetingParticipants?: string;
     scene?: MeetingSceneType;
-  }) {
-    try {
+  }): Promise<boolean> {
+    return queueConfigWrite(async () => {
       const cfg = await loadConfig();
       cfg.meeting = {
-        targetLanguage: next.targetLanguage,
-        saveAudio: next.saveAudio,
-        reportFormat: cfg.meeting?.reportFormat ?? 'markdown',
-        reportDir: next.reportDir ?? cfg.meeting?.reportDir,
-        asrModelId: cfg.meeting?.asrModelId,
-        meetingTopic: next.meetingTopic ?? cfg.meeting?.meetingTopic ?? '',
-        meetingParticipants: next.meetingParticipants ?? cfg.meeting?.meetingParticipants ?? '',
-        scene: next.scene ?? cfg.meeting?.scene ?? 'meeting',
+          targetLanguage: next.targetLanguage,
+          sourceLanguage: next.sourceLanguage ?? cfg.meeting?.sourceLanguage,
+          micTargetLanguage: next.micTargetLanguage ?? cfg.meeting?.micTargetLanguage,
+          systemTargetLanguage: next.systemTargetLanguage ?? cfg.meeting?.systemTargetLanguage,
+          micSourceLanguage: next.micSourceLanguage ?? cfg.meeting?.micSourceLanguage,
+          systemSourceLanguage: next.systemSourceLanguage ?? cfg.meeting?.systemSourceLanguage,
+          saveAudio: next.saveAudio,
+          reportFormat: cfg.meeting?.reportFormat ?? 'markdown',
+          reportDir: next.reportDir ?? cfg.meeting?.reportDir,
+          asrModelId: cfg.meeting?.asrModelId,
+          meetingTopic: next.meetingTopic ?? cfg.meeting?.meetingTopic ?? '',
+          meetingParticipants: next.meetingParticipants ?? cfg.meeting?.meetingParticipants ?? '',
+          scene: next.scene ?? cfg.meeting?.scene ?? 'meeting',
       };
       await saveConfig(cfg);
-    } catch (err) {
+    }).then(() => true).catch((err) => {
       log.warn(`保存 meeting 配置失败: ${err}`);
-    }
+      return false;
+    });
   }
 
   /** 会议 ASR 模型选择：持久化 meeting.asrModelId，会议激活中时按现有逻辑重新尝试流式链路 */
   async function handleAsrModelChange(modelId: string) {
+    if (asrModelInFlight.current) return;
+    asrModelInFlight.current = true;
+    setAsrModelBusy(true);
+    const previousModelId = meetingAsrModelId;
     setMeetingAsrModelId(modelId);
     try {
-      const cfg = await loadConfig();
-      cfg.meeting = {
-        targetLanguage,
-        saveAudio,
-        reportFormat: cfg.meeting?.reportFormat ?? 'markdown',
-        reportDir: cfg.meeting?.reportDir,
-        asrModelId: modelId,
-        meetingTopic: cfg.meeting?.meetingTopic ?? '',
-        meetingParticipants: cfg.meeting?.meetingParticipants ?? '',
-        scene: cfg.meeting?.scene ?? 'meeting',
-      };
-      await saveConfig(cfg);
+      await queueConfigWrite(async () => {
+        const cfg = await loadConfig();
+        cfg.meeting = {
+          ...cfg.meeting,
+          targetLanguage: cfg.meeting?.targetLanguage ?? targetLanguage,
+          saveAudio: cfg.meeting?.saveAudio ?? saveAudio,
+          reportFormat: cfg.meeting?.reportFormat ?? 'markdown',
+          asrModelId: modelId,
+        };
+        await saveConfig(cfg);
+      });
       if (state.active) {
         await meetingService.trySelectStreamingAsrModel();
         showToast({ type: 'success', title: '同传 ASR 模型已更新' });
@@ -423,12 +489,19 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
       }
     } catch (err) {
       log.warn(`保存会议 ASR 模型失败: ${err}`);
+      setMeetingAsrModelId(previousModelId);
       showToast({ type: 'error', title: '保存失败', description: String(err) });
+    } finally {
+      asrModelInFlight.current = false;
+      setAsrModelBusy(false);
     }
   }
 
   /** 方案 C 双引擎双轨：切换双轨独立转写（调后端 set_dual_track；失败回滚 UI 状态） */
   async function handleToggleDualTrack() {
+    if (dualTrackInFlight.current) return;
+    dualTrackInFlight.current = true;
+    setDualTrackBusy(true);
     const next = !dualTrackOn;
     setDualTrackOn(next);
     try {
@@ -438,40 +511,76 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
       log.warn(`双轨切换失败: ${err}`);
       setDualTrackOn(!next);
       showToast({ type: 'error', title: '双轨切换失败', description: String(err) });
+    } finally {
+      dualTrackInFlight.current = false;
+      setDualTrackBusy(false);
     }
   }
 
   async function handleStart() {
-    const ok = await meetingService.start(targetLanguage, saveAudio);
-    if (ok) {
-      showToast({ type: 'success', title: '同传已开始', description: '实时转写中' });
-      await persistConfig({ targetLanguage, saveAudio });
-    } else {
-      showToast({ type: 'error', title: '同传启动失败', description: '请检查 ASR/录音状态' });
+    if (!configLoaded || !inputSourceReady || inputSourceSaving || asrModelInFlight.current || dualTrackInFlight.current || startInFlight.current || stopInFlight.current || meetingService.getState().active) return;
+    startInFlight.current = true;
+    setStartBusy(true);
+    try {
+      // Native ASR reads the saved meeting config when its stream starts.
+      const saved = await persistConfig({ targetLanguage, sourceLanguage, saveAudio });
+      if (!saved) {
+        showToast({ type: 'error', title: '同传配置未保存', description: '请检查设置存储后重试。' });
+        return;
+      }
+      const trackTargets = dualTrackOn ? {
+        mic: micTargetLanguage,
+        system: systemTargetLanguage,
+      } : undefined;
+      const trackSources = dualTrackOn ? {
+        mic: micSourceLanguage,
+        system: systemSourceLanguage,
+      } : undefined;
+      const ok = await meetingService.start(targetLanguage, saveAudio, trackTargets, trackSources);
+      if (ok) {
+        showToast({ type: 'success', title: '同传已开始', description: '实时转写中' });
+      } else {
+        showToast({ type: 'error', title: '同传启动失败', description: '请检查 ASR/录音状态' });
+      }
+    } catch (err) {
+      log.error(`同传启动异常: ${err}`);
+      showToast({ type: 'error', title: '同传启动失败', description: String(err) });
+    } finally {
+      startInFlight.current = false;
+      setStartBusy(false);
     }
   }
 
   async function handleStop() {
-    const transcript = await meetingService.stop();
-    if (!transcript) {
-      showToast({ type: 'error', title: '同传结束失败', description: '请重试' });
-      return;
-    }
-    // 结束后不自绘保存，先询问是否保存（十四测改动3）：保存走保存弹窗，不保存直接丢弃
-    const dur = Number.isFinite(transcript.durationMs)
-      ? transcript.durationMs
-      : state.startedAt
-        ? Date.now() - state.startedAt
-        : 0;
-    setEndAskDuration(fmtClock(dur));
-    // 音频保存命名（十五测改动）：本次录音若已落盘，先弹命名弹窗（留空自动命名），确认后继续报告保存询问
-    if (transcript.audioPath) {
-      setPendingAudioPath(transcript.audioPath);
-      setPendingAudioDefault(buildAudioDefaultName());
-      setAudioNameValue('');
-      setAudioNameOpen(true);
-    } else {
-      setEndAskOpen(true);
+    if (startInFlight.current || stopInFlight.current) return;
+    stopInFlight.current = true;
+    setStopBusy(true);
+    try {
+      const transcript = await meetingService.stop();
+      if (!transcript) {
+        showToast({ type: 'error', title: '同传结束失败', description: '请重试' });
+        return;
+      }
+      // 结束后先询问是否保存；已落盘音频则先命名。
+      const dur = Number.isFinite(transcript.durationMs)
+        ? transcript.durationMs
+        : state.startedAt
+          ? Date.now() - state.startedAt
+          : 0;
+      setEndAskDuration(fmtClock(dur));
+      if (transcript.audioPath) {
+        setPendingAudioPath(transcript.audioPath);
+        setPendingAudioDefault(buildAudioDefaultName());
+        setAudioNameValue('');
+        setAudioNameOpen(true);
+      } else {
+        setEndAskOpen(true);
+      }
+    } catch (err) {
+      showToast({ type: 'error', title: '同传结束失败', description: String(err) });
+    } finally {
+      stopInFlight.current = false;
+      setStopBusy(false);
     }
   }
 
@@ -568,6 +677,59 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
       return;
     }
     void doGenerateReport();
+  }
+
+  async function handleSubtitleExport(format: SubtitleFormat | 'txt') {
+    if (state.active || state.segments.length === 0 || subtitleExportBusy) return;
+    const missing = untranslatedSegmentCount(state);
+    if (missing > 0) {
+      showToast({ type: 'error', title: '双语字幕尚未完整', description: `还有 ${missing} 段未定稿或没有最终译文，请确认后再导出。` });
+      return;
+    }
+    setSubtitleExportBusy(true);
+    try {
+      const dir = reportDir ?? (await ensureReportDir());
+      if (!reportDir) setReportDir(dir);
+      const folder = await ensureTopicFolder(dir, meetingTopic.trim() || UNCATEGORIZED);
+      const filename = `双语字幕_${new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '')}.${format}`;
+      const path = `${folder}/${filename}`;
+      await invoke(format === 'txt' ? 'save_report_file' : 'save_subtitle_file', {
+        path, content: format === 'txt' ? formatBilingualText(state) : formatBilingualSubtitles(state, format),
+      });
+      showToast({ type: 'success', title: `${format.toUpperCase()} 双语记录已保存`, description: path });
+    } catch (err) {
+      log.error(`导出双语字幕失败: ${err}`);
+      showToast({ type: 'error', title: '导出字幕失败', description: String(err) });
+    } finally {
+      setSubtitleExportBusy(false);
+    }
+  }
+
+  async function handleSubtitleRepair() {
+    if (state.active || subtitleRepairBusy) return;
+    setSubtitleRepairBusy(true);
+    try {
+      const result = await meetingService.repairMissingTranslations();
+      showToast({
+        type: result.remaining ? 'warning' : 'success',
+        title: result.remaining ? '还有片段待检查' : '双语译文已补齐',
+        description: result.remaining
+          ? `本次处理 ${result.attempted} 段，还有 ${result.remaining} 段正在翻译、未定稿或需要重试。`
+          : `本次处理 ${result.attempted} 段，现在可以导出。`,
+      });
+    } catch (err) {
+      showToast({ type: 'error', title: '批量补齐失败', description: String(err) });
+    } finally {
+      setSubtitleRepairBusy(false);
+    }
+  }
+
+  async function handleSubtitleWindow() {
+    try {
+      await invoke('show_meeting_subtitle_window');
+    } catch (err) {
+      showToast({ type: 'error', title: '无法打开字幕窗', description: String(err) });
+    }
   }
 
   /**
@@ -1031,7 +1193,10 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
   const segments = micOnly
     ? state.segments.filter((s) => (s.source || 'mixed') !== 'system')
     : state.segments;
-  const recordingLabel = state.active ? fmtClock(elapsed) : '00:00';
+  // Keep a long live meeting responsive; the service retains the complete
+  // history for exports and reports, while older rows can be revealed on demand.
+  const displaySegments = state.active ? segments.slice(-historyWindow) : segments;
+  const recordingLabel = state.active ? fmtClock(elapsed) : '00:00:00';
 
   return (
     <div className="h-full flex flex-col min-h-0 overflow-hidden">
@@ -1044,9 +1209,10 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
         </div>
         <button
           onClick={onClose}
+          title={state.active ? '同传继续，悬浮窗保持显示' : undefined}
           className="px-3 py-1.5 text-sm text-brand/70 bg-white/60 border border-gray-200 rounded-lg hover:bg-white/90 hover:text-brand/90 transition-colors shrink-0"
         >
-          {state.active ? '返回主页（同传进行中，悬浮窗保持显示）' : '返回主页'}
+          返回主页
         </button>
       </header>
 
@@ -1059,7 +1225,7 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
       )}
 
       {/* pill tab：会议 / 报告 */}
-      <div className="flex justify-center pt-4">
+      <div className="flex justify-center pt-3">
         <div className="inline-flex bg-white/70 p-1 rounded-xl">
           <button
             type="button"
@@ -1082,11 +1248,16 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
         </div>
       </div>
 
+      {/* 切到报告页时保持译声组件挂载，避免正在播报的会话被意外停止。 */}
+      <div className={activeTab === 'meeting' ? '' : 'hidden'}>
+        <MeetingVoicePrototypeControl state={state} />
+      </div>
+
       {activeTab === 'meeting' ? (
         <>
-          {/* 独立设置条：场景 / 目标语言 / 保存音频 / ASR 模型 / 输入源（两行固定，行距拉开） */}
-          <div className="px-5 pt-4 flex flex-col gap-y-2.5">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {/* 常用设置在外，识别与音轨选项按需展开，让字幕成为页面主角。 */}
+          <div className="px-5 pt-3">
+            <fieldset disabled={startBusy || stopBusy} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-brand-line/60 bg-white/70 px-4 py-3">
             <div className="flex items-center gap-2">
               <label className="text-xs text-brand/70">{t('meeting.scenes.label')}</label>
               <div className="relative">
@@ -1106,6 +1277,20 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
                 </svg>
               </div>
             </div>
+
+            {!dualTrackOn && <div className="flex items-center gap-2">
+              <label htmlFor="meeting-source-language" className="text-xs text-brand/70">原语</label>
+              <select id="meeting-source-language" value={sourceLanguage} disabled={state.active}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setSourceLanguage(value);
+                  void persistConfig({ targetLanguage, sourceLanguage: value, saveAudio });
+                }}
+                className="px-2 py-1 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg disabled:opacity-50">
+                <option value="auto">自动识别</option>
+                {LANGUAGE_OPTIONS.map((option) => <option key={option.code} value={option.code}>{option.label}</option>)}
+              </select>
+            </div>}
 
             <div className="flex items-center gap-2">
               <label className="text-xs text-brand/70">目标语言</label>
@@ -1130,6 +1315,19 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
               </div>
             </div>
 
+            <InputSourceSelector compact onSavingChange={setInputSourceSaving} onReadyChange={setInputSourceReady} />
+
+            </fieldset>
+
+            <details className="group mt-2 rounded-xl border border-brand-line/50 bg-white/55">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-sm font-medium text-brand-deep marker:hidden">
+                <span>识别与音轨设置</span>
+                <span className="flex items-center gap-2 text-xs font-normal text-brand/60">
+                  <span className="hidden max-w-[45vw] truncate sm:inline">{dualTrackOn ? '双轨' : '单轨'} · {asrModels.find((model) => model.preset.id === meetingAsrModelId)?.preset.name ?? '识别模型'}{saveAudio ? ' · 保存音频' : ''}</span>
+                  <svg className="h-4 w-4 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m6 9 6 6 6-6" /></svg>
+                </span>
+              </summary>
+              <fieldset disabled={startBusy || stopBusy} className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-brand-line/40 px-4 py-3">
             <div className="flex items-center gap-2">
               <span className="text-xs text-brand/70">保存同传音频</span>
               <button
@@ -1144,19 +1342,15 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
                 }}
                 className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${saveAudio ? 'bg-brand-mint' : 'bg-gray-200'}`}
               >
-                <span
-                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${saveAudio ? 'translate-x-[16px]' : 'translate-x-[1px]'}`}
-                />
+                <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${saveAudio ? 'translate-x-[16px]' : 'translate-x-[1px]'}`} />
               </button>
             </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <div className="flex items-center gap-2">
               <label className="text-xs text-brand/70">ASR 模型</label>
               <div className="relative">
                 <select
                   value={meetingAsrModelId}
+                  disabled={asrModelBusy}
                   onChange={(e) => handleAsrModelChange(e.target.value)}
                   className="appearance-none px-6 py-1 text-xs text-brand bg-white/70 border border-gray-200 rounded-lg max-w-[240px] focus:outline-none focus:ring-2 focus:ring-brand-mint focus:border-transparent transition-all duration-200"
                 >
@@ -1176,8 +1370,6 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
               </div>
             </div>
 
-            <InputSourceSelector compact />
-
             {/* 方案 C 双引擎双轨：双轨开关 + 仅麦克风过滤开关（仅在 mixed 输入源 + 流式 ASR 时生效） */}
             <div className="flex items-center gap-2">
               <span className="text-xs text-brand/70">双轨独立转写</span>
@@ -1186,7 +1378,7 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
                 role="switch"
                 aria-checked={dualTrackOn}
                 aria-label="双轨独立转写（下次同传生效）"
-                disabled={state.active}
+                disabled={state.active || dualTrackBusy}
                 onClick={() => void handleToggleDualTrack()}
                 className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${dualTrackOn ? 'bg-brand-mint' : 'bg-gray-200'}`}
               >
@@ -1212,13 +1404,73 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
                 </button>
               </div>
             )}
-            </div>
+            {dualTrackOn && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-brand/70">
+                <label htmlFor="meeting-mic-source-language">麦克风原语</label>
+                <select
+                  id="meeting-mic-source-language"
+                  value={micSourceLanguage}
+                  disabled={state.active}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setMicSourceLanguage(value);
+                    void persistConfig({ targetLanguage, saveAudio, micSourceLanguage: value });
+                  }}
+                  className="px-2 py-1 text-brand bg-white/70 border border-gray-200 rounded-lg disabled:opacity-50"
+                >
+                  <option value="auto">自动</option>
+                  {LANGUAGE_OPTIONS.map((option) => <option key={option.code} value={option.code}>{option.label}</option>)}
+                </select>
+                <label htmlFor="meeting-mic-language">麦克风译为</label>
+                <select
+                  id="meeting-mic-language"
+                  value={micTargetLanguage}
+                  disabled={state.active}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setMicTargetLanguage(value);
+                    void persistConfig({ targetLanguage, saveAudio, micTargetLanguage: value });
+                  }}
+                  className="px-2 py-1 text-brand bg-white/70 border border-gray-200 rounded-lg disabled:opacity-50"
+                >
+                  {LANGUAGE_OPTIONS.map((option) => <option key={option.code} value={option.code}>{option.label}</option>)}
+                </select>
+                <label htmlFor="meeting-system-source-language">系统声原语</label>
+                <select
+                  id="meeting-system-source-language"
+                  value={systemSourceLanguage}
+                  disabled={state.active}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setSystemSourceLanguage(value);
+                    void persistConfig({ targetLanguage, saveAudio, systemSourceLanguage: value });
+                  }}
+                  className="px-2 py-1 text-brand bg-white/70 border border-gray-200 rounded-lg disabled:opacity-50"
+                >
+                  <option value="auto">自动</option>
+                  {LANGUAGE_OPTIONS.map((option) => <option key={option.code} value={option.code}>{option.label}</option>)}
+                </select>
+                <label htmlFor="meeting-system-language">系统声译为</label>
+                <select
+                  id="meeting-system-language"
+                  value={systemTargetLanguage}
+                  disabled={state.active}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setSystemTargetLanguage(value);
+                    void persistConfig({ targetLanguage, saveAudio, systemTargetLanguage: value });
+                  }}
+                  className="px-2 py-1 text-brand bg-white/70 border border-gray-200 rounded-lg disabled:opacity-50"
+                >
+                  {LANGUAGE_OPTIONS.map((option) => <option key={option.code} value={option.code}>{option.label}</option>)}
+                </select>
+                <span className="text-[10px] text-brand/50">支持的识别模型会使用原语提示；不支持时自动识别。</span>
+              </div>
+            )}
+              </fieldset>
+            </details>
           </div>
 
-          {/* 流式 ASR 建议小字提示 */}
-          <p className="px-5 pt-3 pb-1 text-xs text-brand/50 leading-relaxed">
-            推荐使用流式 ASR 模型（如 nemotron-3.5-asr-streaming-0.6b），可实现实时分段同传；非流式模型（如 Qwen3-ASR）只能整段转写、无实时分段
-          </p>
           {/* 流式 ASR 回退提示条 */}
           {state.active && state.asrFallback && (
             <div className="px-5 pt-4">
@@ -1246,7 +1498,13 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
                   {state.active ? '正在聆听，说话后将出现分段转写…' : '尚未开始'}
                 </p>
               )}
-              {segments.map((seg) => {
+              {state.active && segments.length > displaySegments.length && (
+                <button onClick={() => setHistoryWindow((count) => count + 100)}
+                  className="w-full py-2 text-xs text-brand hover:underline">
+                  显示更早原文（还有 {segments.length - displaySegments.length} 段）
+                </button>
+              )}
+              {displaySegments.map((seg) => {
                 const src = seg.source || 'mixed';
                 const key = segKey(src, seg.segmentIndex);
                 return (
@@ -1254,7 +1512,10 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
                     <span className="w-[120px] shrink-0 text-[10px] font-mono tabular-nums text-brand-mint leading-[1.4] pt-[2px]">
                       #{seg.segmentIndex + 1} · {fmtClock(seg.startMs)} - {fmtClock(seg.endMs)}
                     </span>
-                    <span className="flex-1 text-sm text-gray-800 whitespace-pre-wrap leading-relaxed">{seg.text}</span>
+                    <span className={`flex-1 text-sm whitespace-pre-wrap leading-relaxed ${seg.confirmed ? 'text-gray-800' : 'text-gray-500'}`}>{seg.text}</span>
+                    {!seg.confirmed && (
+                      <span className="shrink-0 px-1.5 py-0.5 text-[9px] font-medium text-gray-500 bg-gray-100 rounded-md leading-none mt-1">识别中</span>
+                    )}
                     {src === 'system' && (
                       <span className="shrink-0 px-1.5 py-0.5 text-[9px] font-medium text-emerald-700 bg-emerald-100 rounded-md leading-none mt-1">
                         系统声
@@ -1284,7 +1545,7 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
         <section className="flex-1 flex flex-col min-w-0 border border-gray-200 rounded-xl bg-white shadow-sm">
           <div className="px-4 py-2 text-xs font-medium text-brand-deep border-b border-gray-200 rounded-t-xl flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-brand-mint/50" />
-            逐段译文（目标语言：{LANGUAGE_OPTIONS.find((o) => o.code === state.targetLanguage)?.label ?? state.targetLanguage}）
+            逐段译文（{dualTrackOn ? '按音轨语言设置' : `目标语言：${LANGUAGE_OPTIONS.find((o) => o.code === state.targetLanguage)?.label ?? state.targetLanguage}`}）
           </div>
           <div className="relative flex-1 min-h-0">
             <div
@@ -1295,18 +1556,33 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
               {segments.length === 0 && (
                 <p className="text-xs text-brand/50 text-center mt-10">译文将在此展示…</p>
               )}
-              {segments.map((seg) => {
+              {state.active && segments.length > displaySegments.length && (
+                <button onClick={() => setHistoryWindow((count) => count + 100)}
+                  className="w-full py-2 text-xs text-brand hover:underline">
+                  显示更早译文（还有 {segments.length - displaySegments.length} 段）
+                </button>
+              )}
+              {displaySegments.map((seg) => {
                 const src = seg.source || 'mixed';
                 const key = segKey(src, seg.segmentIndex);
                 const trans = state.translations[key];
                 const isTranslating = state.translating.includes(key);
                 const hasText = !!trans && trans.length > 0;
                 const isFailed = state.failed.includes(key);
+                const needsTranslation = state.completedTranslations[key] !== seg.version;
+                const segmentTarget = src === 'mic' || src === 'system'
+                  ? state.trackTargets[src]
+                  : state.targetLanguage;
                 return (
                   <div key={key} className="flex items-start gap-2 py-2">
                     <span className="w-[120px] shrink-0 text-[10px] font-mono tabular-nums text-gray-400 leading-[1.4] pt-[2px]">
                       #{seg.segmentIndex + 1} · {fmtClock(seg.startMs)}
                     </span>
+                    {dualTrackOn && (
+                      <span className="shrink-0 text-[10px] text-brand/50 pt-[2px]">
+                        {LANGUAGE_OPTIONS.find((option) => option.code === segmentTarget)?.label ?? segmentTarget}
+                      </span>
+                    )}
                     <span
                       className={`flex-1 text-sm whitespace-pre-wrap leading-relaxed ${
                         isFailed ? 'text-red-500 cursor-pointer hover:underline' : 'text-gray-700'
@@ -1327,6 +1603,14 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
                         <span className="inline-block w-[2px] h-[0.9em] align-middle ml-0.5 bg-brand-mint animate-pulse" />
                       )}
                     </span>
+                    {!state.active && seg.confirmed && needsTranslation && !isTranslating && (
+                      <button
+                        onClick={() => void meetingService.retryTranslate(key)}
+                        className="shrink-0 text-xs font-medium text-brand underline underline-offset-2 hover:text-brand-deep"
+                      >
+                        {isFailed ? '重试' : '补齐译文'}
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -1343,49 +1627,70 @@ export default function MeetingPanel({ onClose, llmMissing }: MeetingPanelProps)
         </section>
       </main>
 
-          {/* 底部操作区：右对齐、间距加大、与内容区间距拉开 */}
-          <footer className="px-5 py-4 border border-gray-200 bg-white flex flex-wrap items-center justify-end gap-4 rounded-2xl mx-4 mb-4">
+          {/* 底部只放当前阶段的主动作；导出和资料收在更多操作中。 */}
+          <footer className="relative mx-5 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-line/60 bg-white/95 px-4 py-3 shadow-sm">
+            <span className="min-w-0 text-xs text-brand/60">
+              {state.active ? `正在同传 · ${segments.length} 段` : segments.length > 0 ? `已记录 ${segments.length} 段` : '准备好后开始同传'}
+            </span>
+            <div className="flex flex-wrap items-center justify-end gap-2">
             {!state.active ? (
               <button
                 onClick={handleStart}
-                disabled={!configLoaded}
-                className="h-[32px] px-5 text-sm font-medium text-white bg-brand-mint rounded-xl hover:opacity-90 disabled:opacity-50"
+                disabled={!configLoaded || !inputSourceReady || startBusy || stopBusy || inputSourceSaving || asrModelBusy || dualTrackBusy}
+                className="h-9 px-5 text-sm font-medium text-white bg-brand-mint rounded-lg hover:opacity-90 disabled:opacity-50"
               >
-                开始同传
+                {stopBusy ? '结束中…' : startBusy ? '启动中…' : inputSourceSaving ? '切换输入源…' : !inputSourceReady ? '读取输入源…' : '开始同传'}
               </button>
             ) : (
               <button
                 onClick={handleStop}
-                className="h-[32px] px-5 text-sm font-medium text-white bg-red-500 rounded-xl hover:opacity-90"
+                disabled={startBusy || stopBusy}
+                className="h-9 px-5 text-sm font-medium text-white bg-red-500 rounded-lg hover:opacity-90 disabled:opacity-50"
               >
-                结束同传
+                {startBusy ? '启动中…' : stopBusy ? '结束中…' : '结束同传'}
               </button>
             )}
 
             <button
-              onClick={handleReport}
-              disabled={state.active || segments.length === 0 || reportBusy}
-              className="h-[32px] px-5 text-sm font-medium text-brand border border-brand-mint rounded-xl hover:bg-brand-mint/10 disabled:opacity-40"
+              onClick={() => void handleSubtitleWindow()}
+              className="h-9 px-4 text-sm font-medium text-brand border border-brand-line/70 rounded-lg hover:bg-brand-mint/10"
             >
-              {reportBusy ? '生成中…' : '生成总结报告'}
+              双语字幕窗
             </button>
-
-            <button
-              onClick={() => {
-                setMetaModalRequired(false);
-                setMetaModalOpen(true);
-              }}
-              className="h-[32px] px-4 text-sm font-medium text-brand border border-gray-200 rounded-xl hover:bg-gray-100"
-              title="提前编辑会话主题/参与人，生成报告时自动带入模板"
-            >
-              会话信息
-            </button>
-
-            <div className="flex-1" />
-
-            <span className="hidden xl:inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-medium text-brand/60 bg-brand-mint/10 border border-brand-mint/20 rounded-md select-none">
-              快捷键 {MEETING_SHORTCUT_LABEL} 开始/停止同传
-            </span>
+            {!state.active && segments.length > 0 && (
+              <button onClick={handleReport} disabled={reportBusy}
+                className="h-9 px-4 text-sm font-medium text-brand-deep border border-brand-mint rounded-lg hover:bg-brand-mint/10 disabled:opacity-40">
+                {reportBusy ? '生成中…' : '生成总结报告'}
+              </button>
+            )}
+            <details ref={moreActionsRef} className="group relative" onClick={(event) => {
+              if ((event.target as HTMLElement).closest('button')) event.currentTarget.removeAttribute('open');
+            }}>
+              <summary className="flex h-9 cursor-pointer list-none items-center gap-1 rounded-lg border border-brand-line/70 px-3 text-sm font-medium text-brand hover:bg-brand-mint/10 marker:hidden">
+                更多操作
+                <svg className="h-3.5 w-3.5 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m6 9 6 6 6-6" /></svg>
+              </summary>
+              <div className="absolute bottom-full right-0 z-20 mb-2 w-48 rounded-xl border border-brand-line/70 bg-white p-1.5 shadow-xl">
+                {!state.active && repairableSegmentCount(state) > 0 && (
+                  <button onClick={() => void handleSubtitleRepair()} disabled={subtitleRepairBusy}
+                    className="w-full rounded-lg px-3 py-2 text-left text-sm text-brand hover:bg-brand-mint/10 disabled:opacity-40">
+                    {subtitleRepairBusy ? '补齐中…' : `补齐译文（${repairableSegmentCount(state)}）`}
+                  </button>
+                )}
+                <button onClick={() => { setMetaModalRequired(false); setMetaModalOpen(true); }}
+                  className="w-full rounded-lg px-3 py-2 text-left text-sm text-brand hover:bg-brand-mint/10">
+                  会话信息
+                </button>
+                <div className="my-1 border-t border-brand-line/50" />
+                <button onClick={() => void handleSubtitleExport('srt')} disabled={state.active || segments.length === 0 || subtitleExportBusy}
+                  className="w-full rounded-lg px-3 py-2 text-left text-sm text-brand hover:bg-brand-mint/10 disabled:opacity-40">导出 SRT 字幕</button>
+                <button onClick={() => void handleSubtitleExport('vtt')} disabled={state.active || segments.length === 0 || subtitleExportBusy}
+                  className="w-full rounded-lg px-3 py-2 text-left text-sm text-brand hover:bg-brand-mint/10 disabled:opacity-40">导出 VTT 字幕</button>
+                <button onClick={() => void handleSubtitleExport('txt')} disabled={state.active || segments.length === 0 || subtitleExportBusy}
+                  className="w-full rounded-lg px-3 py-2 text-left text-sm text-brand hover:bg-brand-mint/10 disabled:opacity-40">导出双语文本</button>
+              </div>
+            </details>
+            </div>
           </footer>
         </>
       ) : (

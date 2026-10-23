@@ -34,6 +34,7 @@ export default defineConfig({
         main: resolve(__dirname, 'index.html'),
         float: resolve(__dirname, 'float.html'),
         preview: resolve(__dirname, 'preview.html'),
+        meetingSubtitles: resolve(__dirname, 'meeting-subtitles.html'),
       },
     },
   },

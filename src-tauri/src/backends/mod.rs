@@ -155,7 +155,7 @@ pub trait StreamingBackend: Send {
     /// `stable_prefix_agreement_n = 1` 强化 committed 增长，实现实时分段；
     /// 其他场景继续走默认 `with_stream`。若底层库/模型不支持该参数组合，
     /// 库会忽略相关字段并回退默认行为，调用方无需额外处理。
-    fn with_stream_options<F, R>(&self, _options: transcribe_cpp::StreamOptions, f: F) -> Option<R>
+    fn with_stream_options<F, R>(&self, _options: transcribe_cpp::StreamOptions, _language: Option<String>, f: F) -> Option<R>
     where
         F: FnOnce(&mut transcribe_cpp::Stream) -> R,
     {

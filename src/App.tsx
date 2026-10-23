@@ -1,3 +1,4 @@
+import SettingsVoice from './components/settings/SettingsVoice';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -14,6 +15,7 @@ import MeetingPanel from './components/MeetingPanel';
 import MeetingFloatingIndicator from './components/MeetingFloatingIndicator';
 import MeetingOnboarding from './components/MeetingOnboarding';
 import { meetingService, subscribeMeeting } from './services/meeting';
+import { attachMeetingSubtitleWindow } from './services/meetingSubtitleWindow';
 import { SettingsShortcut, SettingsSystem, SettingsPrompt, SettingsAbout, SettingsDictionary, SettingsAnnouncement } from './components/settings';
 import AboutMenu from './components/AboutMenu';
 import BackgroundDecor from './components/BackgroundDecor';
@@ -160,7 +162,7 @@ const navItems: NavItem[] = [
   { id: 'settings', labelKey: 'nav.settings', icon: <SettingsIcon /> },
 ];
 
-type SettingsTab = 'shortcut' | 'prompt' | 'system' | 'about' | 'activation' | 'announcement';
+type SettingsTab = 'voice' | 'shortcut' | 'prompt' | 'system' | 'about' | 'activation' | 'announcement';
 
 function App() {
   const { t, i18n } = useTranslation();
@@ -254,6 +256,8 @@ function App() {
     const unsub = subscribeMeeting((s) => setMeetingActive(s.active));
     return unsub;
   }, []);
+
+  useEffect(() => attachMeetingSubtitleWindow(), []);
 
   // 应用内快捷键：Cmd/Ctrl + Shift + M 打开同传翻译视图（视图未打开时）
   // 视图已打开时由 MeetingPanel 内部监听同一组合切换开始/停止，避免双触发。
@@ -2107,6 +2111,7 @@ function App() {
       { id: 'shortcut', labelKey: 'settings.tabs.shortcut' },
       { id: 'prompt', labelKey: 'settings.tabs.prompt' },
       { id: 'system', labelKey: 'settings.tabs.system' },
+      { id: 'voice', labelKey: '我的声音' },
       {
         id: 'activation',
         labelKey: 'settings.tabs.activation',
@@ -2237,6 +2242,7 @@ function App() {
                 onPendingDownloadHandled={() => setPendingDownloadModelId(null)}
               />
             )}
+            {activeNav === 'settings' && settingsTab === 'voice' && <SettingsVoice inputRecording={recorder.isRecording} />}
             {activeNav === 'settings' && settingsTab === 'shortcut' && (
               <SettingsShortcut
                 scenes={config?.scenes || []}

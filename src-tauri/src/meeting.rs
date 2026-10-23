@@ -9,6 +9,7 @@ use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Listener};
 
@@ -18,6 +19,9 @@ use tauri::{AppHandle, Emitter, Listener};
 pub struct MeetingSegment {
     /// 分段索引（递增）
     pub segment_index: u32,
+    /// 同一片段的修订号，迟到的旧修订不能覆盖新文本。
+    pub version: u32,
+    pub confirmed: bool,
     /// 来源轨：mic（麦克风轨）/ system（系统声音轨）/ single（单轨混合）
     pub source: String,
     /// 识别文本
@@ -32,6 +36,7 @@ pub struct MeetingSegment {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MeetingTranscript {
+    pub session_id: String,
     /// 全部分段
     pub segments: Vec<MeetingSegment>,
     /// 会议开始时间戳（Unix 毫秒）
@@ -52,9 +57,11 @@ pub struct MeetingTranscript {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MeetingSegmentPayload {
+    session_id: Option<String>,
     segment_index: u32,
-    #[allow(dead_code)]
     version: u32,
+    #[serde(default)]
+    confirmed: bool,
     text: String,
     start_ms: u64,
     end_ms: u64,
@@ -79,6 +86,7 @@ pub struct MeetingStartedPayload {
 /// 会话状态（进程内单例）
 struct MeetingSession {
     active: bool,
+    session_id: String,
     started_at_epoch: u64,
     segments: Vec<MeetingSegment>,
     target_language: String,
@@ -88,11 +96,13 @@ struct MeetingSession {
 }
 
 static MEETING_SESSION: OnceLock<Mutex<MeetingSession>> = OnceLock::new();
+static SESSION_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 fn session() -> &'static Mutex<MeetingSession> {
     MEETING_SESSION.get_or_init(|| {
         Mutex::new(MeetingSession {
             active: false,
+            session_id: String::new(),
             started_at_epoch: 0,
             segments: Vec::new(),
             target_language: "zh".to_string(),
@@ -106,6 +116,11 @@ fn session() -> &'static Mutex<MeetingSession> {
 /// 当前是否处于会议模式（供 main.rs 决定是否跳过试用计数）
 pub fn is_active() -> bool {
     session().lock().unwrap().active
+}
+
+pub fn current_session_id() -> Option<String> {
+    let state = session().lock().unwrap();
+    state.active.then(|| state.session_id.clone())
 }
 
 fn now_epoch_ms() -> u64 {
@@ -136,7 +151,7 @@ pub fn start_meeting_recording(
     app: AppHandle,
     target_language: Option<String>,
     save_audio: Option<bool>,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let mut s = session().lock().unwrap();
     if s.active {
         return Err("会议已在录制中".to_string());
@@ -160,11 +175,16 @@ pub fn start_meeting_recording(
         if !s.active {
             return;
         }
+        if payload.session_id.as_deref() != Some(s.session_id.as_str()) {
+            return;
+        }
         // 双轨分别保留 mic / system 转写。两轨 segment_index 各自计数，
         // 只按 source + segment_index 合并同一段的流式增量；真实重叠发言不能丢弃。
         if payload.source == "mic" || payload.source == "system" {
             let segment = MeetingSegment {
                 segment_index: payload.segment_index,
+                version: payload.version,
+                confirmed: payload.confirmed,
                 source: payload.source.clone(),
                 text: payload.text.clone(),
                 start_ms: payload.start_ms,
@@ -173,7 +193,9 @@ pub fn start_meeting_recording(
             if let Some(existing) = s.segments.iter_mut().find(|x| {
                 x.source == payload.source && x.segment_index == payload.segment_index
             }) {
-                *existing = segment;
+                if payload.version >= existing.version {
+                    *existing = segment;
+                }
             } else {
                 s.segments.push(segment);
             }
@@ -201,6 +223,11 @@ pub fn start_meeting_recording(
             .rev()
             .find(|x| x.segment_index == payload.segment_index)
         {
+            if payload.version < existing.version {
+                return;
+            }
+            existing.version = payload.version;
+            existing.confirmed = payload.confirmed;
             existing.text = payload.text.clone();
             existing.start_ms = payload.start_ms;
             existing.end_ms = payload.end_ms;
@@ -214,6 +241,8 @@ pub fn start_meeting_recording(
         }
         s.segments.push(MeetingSegment {
             segment_index: payload.segment_index,
+            version: payload.version,
+            confirmed: payload.confirmed,
             source: payload.source.clone(),
             text: payload.text.clone(),
             start_ms: payload.start_ms,
@@ -227,7 +256,9 @@ pub fn start_meeting_recording(
     });
 
     let started = now_epoch_ms();
+    let session_id = format!("{}-{}", started, SESSION_COUNTER.fetch_add(1, Ordering::Relaxed));
     s.active = true;
+    s.session_id = session_id.clone();
     s.started_at_epoch = started;
     s.segments.clear();
     s.target_language = target.clone();
@@ -249,7 +280,7 @@ pub fn start_meeting_recording(
         },
     );
 
-    Ok(())
+    Ok(session_id)
 }
 
 /// 停止会议模式录音，返回全部分段文本 + 时间戳
@@ -266,6 +297,7 @@ pub fn stop_meeting_recording(app: AppHandle) -> Result<MeetingTranscript, Strin
 
     let ended = now_epoch_ms();
     let transcript = MeetingTranscript {
+        session_id: s.session_id.clone(),
         segments: std::mem::take(&mut s.segments),
         started_at_ms: s.started_at_epoch,
         ended_at_ms: ended,

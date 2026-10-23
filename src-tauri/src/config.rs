@@ -530,6 +530,19 @@ pub struct MeetingConfig {
     /// 目标翻译语言（如 "zh", "en", "ja"）
     #[serde(default = "default_meeting_target_language")]
     pub target_language: String,
+    /// 单轨原语提示；auto/None 由模型自动识别。
+    #[serde(default)]
+    pub source_language: Option<String>,
+    /// 双轨各自的目标语言；缺省时沿用 target_language。
+    #[serde(default)]
+    pub mic_target_language: Option<String>,
+    #[serde(default)]
+    pub system_target_language: Option<String>,
+    /// 原语提示；支持的流式模型也会据此限定识别语言。
+    #[serde(default)]
+    pub mic_source_language: Option<String>,
+    #[serde(default)]
+    pub system_source_language: Option<String>,
     /// 是否保存会议音频（默认关闭）
     #[serde(default)]
     pub save_audio: bool,
@@ -559,6 +572,11 @@ impl Default for MeetingConfig {
     fn default() -> Self {
         Self {
             target_language: default_meeting_target_language(),
+            source_language: None,
+            mic_target_language: None,
+            system_target_language: None,
+            mic_source_language: None,
+            system_source_language: None,
             save_audio: false,
             report_format: default_meeting_report_format(),
             report_dir: default_meeting_report_dir(),

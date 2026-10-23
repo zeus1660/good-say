@@ -101,7 +101,7 @@ export async function listModels(): Promise<string[]> {
  */
 export async function processText(
   text: string,
-  options?: { model?: string; temperature?: number; prompt?: string }
+  options?: { model?: string; temperature?: number; prompt?: string; timeoutSeconds?: number }
 ): Promise<LlmResponse> {
   const request: LlmProcessRequest = {
     text,
@@ -110,7 +110,7 @@ export async function processText(
     prompt: options?.prompt,
   };
 
-  return invoke<LlmResponse>('llm_process_text', { request });
+  return invoke<LlmResponse>('llm_process_text', { request, timeoutSeconds: options?.timeoutSeconds ?? null });
 }
 
 /**
@@ -201,6 +201,7 @@ export async function processTextStream(
     requestId?: string;
     prompt?: string;
     temperature?: number;
+    timeoutSeconds?: number;
     onDelta?: (delta: string) => void;
   }
 ): Promise<LlmResponse> {
@@ -213,14 +214,25 @@ export async function processTextStream(
     if (p.delta) options?.onDelta?.(p.delta);
   });
 
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
   try {
-    const response = await invoke<LlmResponse>('llm_process_text_stream', {
-      request: { text, temperature: options?.temperature },
-      requestId,
-      prompt: options?.prompt ?? null,
-    });
+    // Release the meeting translation slot even if the Tauri bridge never
+    // returns (the native request has its own timeout as well).
+    const response = await Promise.race([
+      invoke<LlmResponse>('llm_process_text_stream', {
+        request: { text, temperature: options?.temperature },
+        requestId,
+        prompt: options?.prompt ?? null,
+        timeoutSeconds: options?.timeoutSeconds ?? null,
+      }),
+      new Promise<LlmResponse>((_, reject) => {
+        watchdog = setTimeout(() => reject(new Error('翻译请求等待超时')),
+          ((options?.timeoutSeconds ?? 60) + 8) * 1000);
+      }),
+    ]);
     return response;
   } finally {
+    if (watchdog) clearTimeout(watchdog);
     // 命令层成功或失败后都会发 done=true，这里延迟关闭监听避免丢尾部事件
     setTimeout(() => unlisten(), 500);
   }

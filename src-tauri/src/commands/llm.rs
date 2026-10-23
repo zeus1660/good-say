@@ -222,6 +222,7 @@ pub async fn llm_list_models(services: State<'_, AppServices>) -> Result<Vec<Str
 pub async fn llm_process_text(
     services: State<'_, AppServices>,
     request: LlmProcessRequest,
+    timeout_seconds: Option<u64>,
 ) -> Result<LlmResponse, String> {
     info!("[LLM] Processing text: {} chars", request.text.chars().count());
 
@@ -240,7 +241,9 @@ pub async fn llm_process_text(
     }
 
     // 获取超时时间（在 move 之前）
-    let timeout_secs = llm_config.provider.timeout_secs;
+    let timeout_secs = timeout_seconds
+        .unwrap_or(llm_config.provider.timeout_secs)
+        .clamp(1, llm_config.provider.timeout_secs.max(1));
     let llm_service = LlmService::from_provider_instance(llm_config, provider_meta, provider_instance)?;
 
     // 添加超时保护（默认30秒，可从配置覆盖）
@@ -263,6 +266,7 @@ pub async fn llm_process_text_stream(
     request: LlmProcessRequest,
     request_id: String,
     prompt: Option<String>,
+    timeout_seconds: Option<u64>,
 ) -> Result<LlmResponse, String> {
     info!(
         "[LLM] Processing text stream: {} chars, request_id={}",
@@ -287,7 +291,9 @@ pub async fn llm_process_text_stream(
     let model_id = llm_config.provider.model.clone();
     let start_time = Instant::now();
     let text_len = request.text.chars().count() as u32;
-    let timeout_secs = llm_config.provider.timeout_secs;
+    let timeout_secs = timeout_seconds
+        .unwrap_or(llm_config.provider.timeout_secs)
+        .clamp(1, llm_config.provider.timeout_secs.max(1));
 
     let llm_service = LlmService::from_provider_instance(llm_config, provider_meta, provider_instance)?;
 
@@ -297,7 +303,7 @@ pub async fn llm_process_text_stream(
     // 后台任务：把分片转发为 Tauri 事件
     let app_clone = app.clone();
     let request_id_clone = request_id.clone();
-    let forward_task = tokio::spawn(async move {
+    let mut forward_task = tokio::spawn(async move {
         while let Some(delta) = stream_rx.recv().await {
             let payload = serde_json::json!({
                 "requestId": request_id_clone,
@@ -315,10 +321,18 @@ pub async fn llm_process_text_stream(
         llm_service.process_text_streaming(&request.text, Some(stream_tx)),
     )
     .await
-    .map_err(|_| format!("LLM 流式请求超时（{}秒）", timeout_secs))?;
+    .map_err(|_| format!("LLM 流式请求超时（{}秒）", timeout_secs))
+    .and_then(|response| response);
 
+    // A provider may retain its delta sender after the model request times
+    // out. Never wait forever for the forwarding task: the caller must get a
+    // result so its translation queue can continue with later segments.
+    if tokio::time::timeout(Duration::from_secs(2), &mut forward_task).await.is_err() {
+        forward_task.abort();
+        let _ = forward_task.await;
+        log::warn!("[LLM] Stream delta forwarding did not close promptly; task aborted");
+    }
     // 通知前端该请求已结束（无论成败）
-    let _ = forward_task.await;
     let done_payload = serde_json::json!({
         "requestId": request_id,
         "delta": "",

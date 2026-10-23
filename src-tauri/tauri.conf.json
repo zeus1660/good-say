@@ -32,7 +32,10 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "resources/models/*": "resources/models/"
+      "resources/models/*": "resources/models/",
+      "../build-tools/mac-local-voice-worker.py": "resources/voice/mac-local-voice-worker.py",
+      "../build-tools/mac_qwen_session.py": "resources/voice/mac_qwen_session.py",
+      "../build-tools/mac-tts-requirements.lock.txt": "resources/voice/mac-tts-requirements.lock.txt"
     },
     "macOS": {
       "entitlements": "./entitlements.plist"

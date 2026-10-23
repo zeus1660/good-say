@@ -93,6 +93,7 @@ impl BackendEnum {
     pub fn with_stream_options<F, R>(
         &self,
         options: transcribe_cpp::StreamOptions,
+        language: Option<String>,
         f: F,
     ) -> Option<R>
     where
@@ -101,7 +102,7 @@ impl BackendEnum {
         match self {
             BackendEnum::TranscribeCpp(backend) => {
                 log::info!("[BackendEnum] Calling with_stream_options on TranscribeCpp backend");
-                let result = StreamingBackend::with_stream_options(backend, options, f);
+                let result = StreamingBackend::with_stream_options(backend, options, language, f);
                 if result.is_none() {
                     log::warn!("[BackendEnum] with_stream_options returned None");
                 }

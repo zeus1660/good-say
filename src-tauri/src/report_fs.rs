@@ -165,6 +165,22 @@ fn save_report_file_at(root: &Path, path: &str, content: &str) -> Result<(), Str
     std::fs::write(target, content).map_err(|e| err_msg("保存报告", &e))
 }
 
+fn save_subtitle_file_at(root: &Path, path: &str, content: &str) -> Result<(), String> {
+    let target = scoped_path(root, path)?;
+    let extension = target
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !matches!(extension.as_str(), "srt" | "vtt") {
+        return Err("字幕文件只允许使用 .srt 或 .vtt 扩展名".into());
+    }
+    let parent = target.parent().ok_or_else(|| "字幕文件路径无效".to_string())?;
+    ensure_directory(root, parent)?;
+    let target = scoped_path(root, target.to_string_lossy().as_ref())?;
+    std::fs::write(target, content).map_err(|e| err_msg("保存字幕", &e))
+}
+
 fn read_report_file_at(root: &Path, path: &str) -> Result<String, String> {
     let target = scoped_path(root, path)?;
     let extension = target
@@ -328,6 +344,15 @@ pub fn save_report_file(
     services: State<'_, AppServices>,
 ) -> Result<(), String> {
     save_report_file_at(&report_root(&services)?, &path, &content)
+}
+
+#[tauri::command]
+pub fn save_subtitle_file(
+    path: String,
+    content: String,
+    services: State<'_, AppServices>,
+) -> Result<(), String> {
+    save_subtitle_file_at(&report_root(&services)?, &path, &content)
 }
 
 #[tauri::command]

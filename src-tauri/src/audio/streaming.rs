@@ -69,6 +69,30 @@ const MEETING_SEGMENT_MIN_INTERVAL_MS: u64 = 800;
 /// 也立即广播，避免长句在节流窗口内积压导致实时性变差。
 const MEETING_SEGMENT_FORCE_MIN_DELTA: usize = 40;
 
+/// Reset the ASR stream before its cumulative context can grow for an hour.
+/// Each restart keeps the meeting session and segment indices intact.
+const MEETING_STREAM_ROTATE_SECS: u64 = 600;
+
+struct MeetingStreamCursor {
+    session_start: Instant,
+    next_index: u32,
+    version: u32,
+    last_end_ms: u64,
+}
+
+impl MeetingStreamCursor {
+    fn new() -> Self {
+        Self { session_start: Instant::now(), next_index: 0, version: 0, last_end_ms: 0 }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StreamLoopExit {
+    Finished,
+    Rotate,
+    FeedFailed,
+}
+
 /// Event payload for streaming text updates
 ///
 /// Sent to the frontend for real-time display of transcription progress.
@@ -110,6 +134,9 @@ pub struct StreamingErrorEvent {
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MeetingSegmentEvent {
+    pub session_id: Option<String>,
+    /// true 表示句子已落定；未闭合尾句仍可原位修订。
+    pub confirmed: bool,
     /// 语音片段索引（流式通道按句子递增分配，同 index 覆盖式更新当前未闭合段）
     pub segment_index: u32,
     /// 版本号（递增，防止旧结果覆盖新结果，也驱动前端重译）
@@ -134,26 +161,131 @@ fn default_source() -> String {
 /// 边界标点：中文句号/感叹号/问号/省略号、英文句点/感叹号/问号、换行。
 /// 完整句子（以边界标点结尾）将作为独立历史段广播；未闭合尾部（尚无边界标点）
 /// 作为当前段以同 index 覆盖式更新，随 tentative 文本增长实时刷新。
-fn split_sentences(text: &str) -> (Vec<String>, Option<String>) {
-    let mut sentences: Vec<String> = Vec::new();
-    let mut current = String::new();
-    for ch in text.chars() {
-        current.push(ch);
-        if ch == '。' || ch == '！' || ch == '？' || ch == '!' || ch == '?' || ch == '…'
-            || ch == '.' || ch == '\n'
-        {
-            let s = current.trim().to_string();
-            if !s.is_empty() {
-                sentences.push(s);
+fn split_sentences(text: &str) -> (Vec<(String, usize)>, Option<String>) {
+    const MAX_SEGMENT_CHARS: usize = 105;
+    const PREFERRED_SPACE_CHARS: usize = 65;
+    const PREFERRED_CLAUSE_CHARS: usize = 45;
+    const MIN_SENTENCE_CHARS: usize = 12;
+    let chars: Vec<char> = text.chars().collect();
+    let mut sentences: Vec<(String, usize)> = Vec::new();
+    let mut start = 0usize;
+    while start < chars.len() {
+        let mut cut = None;
+        let mut clause_cut = None;
+        let mut word_cut = None;
+        for i in start..chars.len() {
+            let ch = chars[i];
+            let length = i + 1 - start;
+            // An ASR transcript often has no punctuation. Prefer a clause or
+            // word boundary before the hard limit instead of splitting words.
+            if length >= PREFERRED_CLAUSE_CHARS && matches!(ch, '，' | ',' | '；' | ';' | '：' | ':') {
+                clause_cut = Some(i + 1);
             }
-            current.clear();
+            if length >= PREFERRED_SPACE_CHARS && ch.is_whitespace() {
+                word_cut = Some(i + 1);
+            }
+            let decimal_point = ch == '.' && i > 0 && i + 1 < chars.len()
+                && chars[i - 1].is_ascii_digit() && chars[i + 1].is_ascii_digit();
+            if is_sentence_boundary(ch) && !decimal_point && length >= MIN_SENTENCE_CHARS {
+                cut = Some(i + 1);
+                break;
+            }
+            if length >= MAX_SEGMENT_CHARS {
+                cut = Some(clause_cut.or(word_cut).unwrap_or(i + 1));
+                break;
+            }
         }
+        let Some(end) = cut else { break };
+        let s: String = chars[start..end].iter().collect::<String>().trim().to_string();
+        if !s.is_empty() { sentences.push((s, end)); }
+        start = end;
     }
-    let tail = current.trim().to_string();
+    let tail: String = chars[start..].iter().collect::<String>().trim().to_string();
     if tail.is_empty() {
         (sentences, None)
     } else {
         (sentences, Some(tail))
+    }
+}
+
+fn emit_remaining_meeting_segments(
+    app_handle: &AppHandle,
+    full_text: &str,
+    sent_chars: usize,
+    cursor: &mut MeetingStreamCursor,
+    source_tag: &'static str,
+    session_id: &Option<String>,
+) {
+    let remaining: String = full_text.chars().skip(sent_chars).collect();
+    let (sentences, tail) = split_sentences(&remaining);
+    for text in sentences.into_iter().map(|(text, _)| text).chain(tail) {
+        cursor.version += 1;
+        let end_ms = cursor.session_start.elapsed().as_millis() as u64;
+        let event = MeetingSegmentEvent {
+            session_id: session_id.clone(),
+            confirmed: true,
+            segment_index: cursor.next_index,
+            version: cursor.version,
+            text,
+            start_ms: cursor.last_end_ms,
+            end_ms,
+            source: source_tag.to_string(),
+        };
+        let _ = app_handle.emit("meeting-segment", &event);
+        cursor.last_end_ms = end_ms;
+        cursor.next_index += 1;
+    }
+}
+
+fn is_sentence_boundary(ch: char) -> bool {
+    matches!(ch, '。' | '！' | '？' | '!' | '?' | '…' | '.' | '\n')
+}
+
+#[cfg(test)]
+mod meeting_segment_tests {
+    use super::split_sentences;
+
+    #[test]
+    fn long_unpunctuated_speech_is_bounded_and_cursor_keeps_the_tail() {
+        let text = "spoken words without punctuation ".repeat(30);
+        let (chunks, tail) = split_sentences(&text);
+        assert!(chunks.len() >= 4);
+        assert!(chunks.iter().all(|(chunk, _)| chunk.chars().count() <= 180));
+        let consumed = chunks.last().unwrap().1;
+        let expected_tail: String = text.chars().skip(consumed).collect();
+        assert_eq!(tail.unwrap_or_default(), expected_tail.trim());
+    }
+
+    #[test]
+    fn chinese_boundaries_advance_by_character_offset() {
+        let text = "你好。接着说一段未结束的内容";
+        let (chunks, tail) = split_sentences(text);
+        assert_eq!(chunks, vec![("你好。".to_string(), 3)]);
+        assert_eq!(tail.as_deref(), Some("接着说一段未结束的内容"));
+    }
+
+    #[test]
+    fn ten_minutes_of_incremental_english_does_not_repeat_or_grow_a_segment() {
+        let mut full = String::new();
+        let mut cursor = 0usize;
+        let mut emitted = Vec::new();
+        let mut tail = None;
+        for _ in 0..600 {
+            full.push_str("a steady English discussion continues ");
+            let remaining: String = full.chars().skip(cursor).collect();
+            let (chunks, next_tail) = split_sentences(&remaining);
+            let base = cursor;
+            for (chunk, offset) in chunks {
+                emitted.push(chunk);
+                cursor = base + offset;
+            }
+            tail = next_tail;
+            assert!(tail.as_ref().is_none_or(|text| text.chars().count() < 180));
+        }
+        assert!(emitted.len() > 100);
+        assert!(emitted.iter().all(|text| text.chars().count() <= 180));
+        let actual = format!("{} {}", emitted.join(" "), tail.unwrap_or_default());
+        assert_eq!(actual.split_whitespace().collect::<Vec<_>>(), full.split_whitespace().collect::<Vec<_>>());
     }
 }
 
@@ -190,6 +322,7 @@ pub fn run_stream_worker(
     stream_active: Arc<AtomicBool>,
     track: TrackSource,
     source_tag: &'static str,
+    session_id: Option<String>,
 ) {
     // 【诊断日志】记录锁获取时间
     let lock_start = std::time::Instant::now();
@@ -243,20 +376,61 @@ pub fn run_stream_worker(
     // stable_prefix_agreement_n = 1），让 committed 文本更快增长；配合
     // run_stream_loop 中 tentative 变化也触发广播的节流逻辑，实现实时分段/同传。
     // 其他场景保持默认 StreamOptions 不变，互不影响。
+    let mut meeting_cursor = MeetingStreamCursor::new();
     let result = if scene_id == "meeting" {
-        let options = StreamOptions {
-            commit_policy: CommitPolicy::StablePrefix,
-            stable_prefix_agreement_n: 1,
-            ..StreamOptions::default()
-        };
-        loaded_model.backend.with_stream_options(options, |stream| {
-            stream_active.store(true, Ordering::Relaxed);
-            run_stream_loop(stream, &app_handle, &scene_id, &rx, &stream_active, source_tag);
-        })
+        let requested_language = crate::config::load_config().ok().and_then(|saved| {
+            let meeting = saved.config.meeting;
+            match track {
+                TrackSource::Single => meeting.source_language,
+                TrackSource::Mic => meeting.mic_source_language,
+                TrackSource::System => meeting.system_source_language,
+            }
+        });
+        let language = requested_language.as_deref().and_then(|requested| {
+            if requested == "auto" { return None; }
+            loaded_model.capabilities.as_ref()
+                .and_then(|caps| caps.languages.as_ref())
+                .and_then(|supported| supported.iter().find(|candidate| {
+                    candidate.eq_ignore_ascii_case(requested)
+                        || candidate.to_ascii_lowercase().starts_with(&format!("{}-", requested.to_ascii_lowercase()))
+                }))
+                .cloned()
+        });
+        if requested_language.as_deref().filter(|value| *value != "auto").is_some() && language.is_none() {
+            log::warn!("[StreamingWorker] Requested source language is unsupported by this model; using auto detection");
+        }
+        let mut consecutive_failures = 0u8;
+        loop {
+            let options = StreamOptions {
+                commit_policy: CommitPolicy::StablePrefix,
+                stable_prefix_agreement_n: 1,
+                ..StreamOptions::default()
+            };
+            let exit = loaded_model.backend.with_stream_options(options, language.clone(), |stream| {
+                stream_active.store(true, Ordering::Relaxed);
+                run_stream_loop(stream, &app_handle, &scene_id, &rx, &stream_active, source_tag, &session_id, &mut meeting_cursor)
+            });
+            match exit {
+                Some(StreamLoopExit::Rotate) => {
+                    consecutive_failures = 0;
+                    info!("[StreamingWorker] Rotated meeting ASR stream after {}s", meeting_cursor.session_start.elapsed().as_secs());
+                }
+                Some(StreamLoopExit::FeedFailed) if consecutive_failures < 2 => {
+                    consecutive_failures += 1;
+                    warn!("[StreamingWorker] Restarting ASR after feed failure ({}/3)", consecutive_failures);
+                }
+                Some(StreamLoopExit::FeedFailed) => {
+                    emit_streaming_error(&app_handle, "语音识别连续失败，请结束并重新开始同传");
+                    drain_meeting_stream_until_finalize(&rx);
+                    break Some(StreamLoopExit::Finished);
+                }
+                other => break other,
+            }
+        }
     } else {
         loaded_model.backend.with_stream(|stream| {
             stream_active.store(true, Ordering::Relaxed);
-            run_stream_loop(stream, &app_handle, &scene_id, &rx, &stream_active, source_tag);
+            run_stream_loop(stream, &app_handle, &scene_id, &rx, &stream_active, source_tag, &session_id, &mut meeting_cursor)
         })
     };
 
@@ -285,15 +459,17 @@ fn run_stream_loop(
     rx: &mpsc::Receiver<StreamCmd>,
     stream_active: &AtomicBool,
     source_tag: &'static str,
-) {
+    session_id: &Option<String>,
+    cursor: &mut MeetingStreamCursor,
+) -> StreamLoopExit {
     info!("[StreamingWorker] Stream started for scene: {}", scene_id);
+    let stream_opened_at = Instant::now();
 
     // 追踪上一次的文本，用于检测变化
     let mut last_committed_len = 0usize;
     let mut last_tentative_len = 0usize;
 
     // 会议场景：流式文本转 meeting-segment 的版本计数器（全局递增，驱动前端覆盖/重译）
-    let mut segment_version = 0u32;
 
     // 【会议模式修复】meeting-segment 节流状态：上次广播时间与上次广播的 display 长度。
     // 初始值保证首帧立即广播（enough_time 为真）。
@@ -302,16 +478,14 @@ fn run_stream_loop(
 
     // 【会议模式修复】时间戳：流式通道无 VAD 音频时间来源，
     // 以会话开始为时间基准，广播时刻的 elapsed 毫秒作为近似音频时间。
-    let session_start = Instant::now();
     // 上一段的 end_ms（当前段 start_ms 取它，保证时间戳单调递增；首次为 0）
-    let mut last_segment_end_ms = 0u64;
 
     // 【会议分段】按句子边界切分广播：完整句子作为历史段（segment_index 递增追加），
     // 未闭合尾部作为当前段（同 index 覆盖式更新，version 递增）。
     // meeting_segment_next_index：下一个可用段 index（已发完整句子数 + 1 之后的占位）。
-    // meeting_sent_sentences：已广播的完整句子数量，用于只发新增句子。
-    let mut meeting_segment_next_index = 0u32;
-    let mut meeting_sent_sentences = 0usize;
+    // 已落定的显示文本字符数。Nemotron 的 tentative 可能连续数分钟不提交，
+    // 因此不能只按 committed 切段；超长显示文本也必须逐段落定。
+    let mut meeting_sent_chars = 0usize;
 
     // 3. 处理音频帧循环
     while let Ok(cmd) = rx.recv() {
@@ -352,53 +526,60 @@ fn run_stream_loop(
                                     >= MEETING_SEGMENT_MIN_INTERVAL_MS;
                                 let big_delta = delta >= MEETING_SEGMENT_FORCE_MIN_DELTA as isize;
 
-                                let (sentences, tail) = split_sentences(&full);
+                                // 以显示文本的累计字符游标切段，而非仅依赖 committed。
+                                // 已发出的前缀不重复发送；修订只影响当前未闭合尾部。
+                                let remaining: String = full.chars().skip(meeting_sent_chars).collect();
+                                let (sentences, tail) = split_sentences(&remaining);
                                 let mut new_sentence_count = 0usize;
 
-                                // 1. 广播新增完整句子（历史段：前端 append，永不覆盖）
-                                for s in sentences.iter().skip(meeting_sent_sentences) {
-                                    segment_version += 1;
-                                    let end_ms = session_start.elapsed().as_millis() as u64;
+                                // 1. 广播新增完整句子或长度截断块（历史段：前端 append）
+                                let base_chars = meeting_sent_chars;
+                                for (s, consumed_chars) in &sentences {
+                                    cursor.version += 1;
+                                    let end_ms = cursor.session_start.elapsed().as_millis() as u64;
                                     let ev = MeetingSegmentEvent {
-                                        segment_index: meeting_segment_next_index,
-                                        version: segment_version,
+                                        session_id: session_id.clone(),
+                                        confirmed: true,
+                                        segment_index: cursor.next_index,
+                                        version: cursor.version,
                                         text: s.clone(),
-                                        start_ms: last_segment_end_ms,
+                                        start_ms: cursor.last_end_ms,
                                         end_ms,
                                         source: source_tag.to_string(),
                                     };
                                     let _ = app_handle.emit("meeting-segment", &ev);
-                                    last_segment_end_ms = end_ms;
+                                    cursor.last_end_ms = end_ms;
                                     debug!(
                                         "[StreamingWorker] Emitted meeting-segment v{} (sentence idx {}, {} chars)",
-                                        segment_version,
-                                        meeting_segment_next_index,
+                                        cursor.version,
+                                        cursor.next_index,
                                         ev.text.chars().count()
                                     );
-                                    meeting_segment_next_index += 1;
+                                    cursor.next_index += 1;
                                     new_sentence_count += 1;
+                                    meeting_sent_chars = base_chars + *consumed_chars;
                                 }
-                                meeting_sent_sentences = sentences.len();
 
                                 // 2. 未闭合尾部：覆盖式广播当前段（受节流约束）
                                 if let Some(tail_text) = tail {
                                     if new_sentence_count > 0 || enough_time || big_delta {
-                                        segment_version += 1;
-                                        let end_ms = session_start.elapsed().as_millis() as u64;
+                                        cursor.version += 1;
+                                        let end_ms = cursor.session_start.elapsed().as_millis() as u64;
                                         let ev = MeetingSegmentEvent {
-                                            segment_index: meeting_segment_next_index,
-                                            version: segment_version,
+                                            session_id: session_id.clone(),
+                                            confirmed: false,
+                                            segment_index: cursor.next_index,
+                                            version: cursor.version,
                                             text: tail_text,
-                                            start_ms: last_segment_end_ms,
+                                            start_ms: cursor.last_end_ms,
                                             end_ms,
                                             source: source_tag.to_string(),
                                         };
                                         let _ = app_handle.emit("meeting-segment", &ev);
-                                        last_segment_end_ms = end_ms;
                                         debug!(
                                             "[StreamingWorker] Emitted meeting-segment v{} (open idx {}, {} chars)",
-                                            segment_version,
-                                            meeting_segment_next_index,
+                                            cursor.version,
+                                            cursor.next_index,
                                             ev.text.chars().count()
                                         );
                                     }
@@ -417,48 +598,41 @@ fn run_stream_loop(
                     }
                     Err(e) => {
                         error!("[StreamingWorker] Stream feed failed: {}", e);
+                        if scene_id == "meeting" {
+                            let text = stream.text().display();
+                            emit_remaining_meeting_segments(
+                                app_handle, &text, meeting_sent_chars,
+                                cursor, source_tag, session_id,
+                            );
+                            stream_active.store(false, Ordering::Relaxed);
+                            return StreamLoopExit::FeedFailed;
+                        }
                     }
+                }
+                if scene_id == "meeting" && stream_opened_at.elapsed().as_secs() >= MEETING_STREAM_ROTATE_SECS {
+                    if let Err(error) = stream.finalize() {
+                        warn!("[StreamingWorker] Stream rotation finalize failed: {}", error);
+                    }
+                    let text = stream.text().display();
+                    emit_remaining_meeting_segments(
+                        app_handle, &text, meeting_sent_chars,
+                        cursor, source_tag, session_id,
+                    );
+                    stream_active.store(false, Ordering::Relaxed);
+                    return StreamLoopExit::Rotate;
                 }
             }
             StreamCmd::Finalize(reply) => {
                 match stream.finalize() {
                     Ok(_) => {
                         let text = stream.text();
-                        info!("[StreamingWorker] Finalized, emitting final text: {}", text.display());
+                        info!("[StreamingWorker] Finalized, {} characters", text.display().chars().count());
                         // 【会议模式修复】停止时补发最终完整文本（tentative 部分此时已定稿），
                         // 同样按句子边界切分：未发句子作为新历史段，未闭合尾部作为最后一段落定。
                         if scene_id == "meeting" {
-                            let final_text = text.display().to_string();
-                            let (sentences, tail) = split_sentences(&final_text);
-                            for s in sentences.iter().skip(meeting_sent_sentences) {
-                                segment_version += 1;
-                                let end_ms = session_start.elapsed().as_millis() as u64;
-                                let ev = MeetingSegmentEvent {
-                                    segment_index: meeting_segment_next_index,
-                                    version: segment_version,
-                                    text: s.clone(),
-                                    start_ms: last_segment_end_ms,
-                                    end_ms,
-                                    source: source_tag.to_string(),
-                                };
-                                let _ = app_handle.emit("meeting-segment", &ev);
-                                last_segment_end_ms = end_ms;
-                            }
-                            if let Some(tail_text) = tail {
-                                segment_version += 1;
-                                let ev = MeetingSegmentEvent {
-                                    segment_index: meeting_segment_next_index,
-                                    version: segment_version,
-                                    text: tail_text,
-                                    start_ms: last_segment_end_ms,
-                                    end_ms: session_start.elapsed().as_millis() as u64,
-                                    source: source_tag.to_string(),
-                                };
-                                let _ = app_handle.emit("meeting-segment", &ev);
-                            }
-                            debug!(
-                                "[StreamingWorker] Finalized, emitted meeting-segment ({} chars)",
-                                final_text.chars().count()
+                            emit_remaining_meeting_segments(
+                                app_handle, &text.display(), meeting_sent_chars,
+                                cursor, source_tag, session_id,
                             );
                         }
                         // 发送最终文本事件到前端
@@ -480,6 +654,17 @@ fn run_stream_loop(
 
     stream_active.store(false, Ordering::Relaxed);
     info!("[StreamingWorker] Stream ended for scene: {}", scene_id);
+    StreamLoopExit::Finished
+}
+
+fn drain_meeting_stream_until_finalize(rx: &mpsc::Receiver<StreamCmd>) {
+    while let Ok(cmd) = rx.recv() {
+        match cmd {
+            StreamCmd::Feed(_) => {},
+            StreamCmd::Finalize(reply) => { let _ = reply.send(None); break; },
+            StreamCmd::Cancel => break,
+        }
+    }
 }
 
 /// 排空 channel 直到 Finalize（不支持流式时使用）

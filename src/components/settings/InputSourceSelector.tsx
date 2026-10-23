@@ -9,7 +9,7 @@
  * 混合模式下可调混音权重（系统声 / 麦克风）。
  * 系统声音需要 macOS「屏幕录制」权限，未授权时展示引导文案。
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { createLogger } from '../../services/log';
 import {
@@ -25,6 +25,10 @@ const log = createLogger('InputSourceSelector');
 interface InputSourceSelectorProps {
   /** 紧凑模式（用于会议面板顶部工具栏），默认 false */
   compact?: boolean;
+  /** 供会议页在输入源切换完成前暂缓启动录音。 */
+  onSavingChange?: (saving: boolean) => void;
+  /** 输入源读取成功或用户重新选定后，才允许会议启动。 */
+  onReadyChange?: (ready: boolean) => void;
 }
 
 const SOURCE_OPTIONS: { value: InputSourceMode; label: string; desc: string }[] = [
@@ -33,31 +37,42 @@ const SOURCE_OPTIONS: { value: InputSourceMode; label: string; desc: string }[] 
   { value: 'mixed', label: '麦克风+系统声音', desc: '两者混合，可调混音权重' },
 ];
 
-export default function InputSourceSelector({ compact = false }: InputSourceSelectorProps) {
+export default function InputSourceSelector({ compact = false, onSavingChange, onReadyChange }: InputSourceSelectorProps) {
   const [source, setSource] = useState<InputSourceMode>('mic');
   const [systemWeight, setSystemWeight] = useState(0.7);
   const [micWeight, setMicWeight] = useState(0.3);
   const [permGranted, setPermGranted] = useState(false);
   const [permSupported, setPermSupported] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [sourceError, setSourceError] = useState('');
   const [permHintDismissed, setPermHintDismissed] = useState(false);
   const [outputKind, setOutputKind] = useState('unknown');
   const [earHintDismissed, setEarHintDismissed] = useState(false);
+  const sourceChangeGeneration = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
+    const generation = sourceChangeGeneration.current;
     (async () => {
       try {
-        const [src, perm] = await Promise.all([
-          getInputSource(),
-          getSystemAudioPermissionState(),
-        ]);
-        if (cancelled) return;
+        const src = await getInputSource();
+        if (cancelled || generation !== sourceChangeGeneration.current) return;
         setSource(src);
-        setPermGranted(perm.granted);
-        setPermSupported(perm.supported);
+        setReady(true);
+        onReadyChange?.(true);
       } catch (err) {
         log.warn(`读取输入源状态失败: ${err}`);
+        if (!cancelled && generation === sourceChangeGeneration.current) setSourceError('无法读取输入源，请重新选择后再开始同传');
+      }
+      try {
+        const perm = await getSystemAudioPermissionState();
+        if (!cancelled) {
+          setPermGranted(perm.granted);
+          setPermSupported(perm.supported);
+        }
+      } catch (err) {
+        log.warn(`读取系统声音权限失败: ${err}`);
       }
       // 查询输出设备类型（扬声器/耳机），用于外放回授提示
       try {
@@ -70,25 +85,38 @@ export default function InputSourceSelector({ compact = false }: InputSourceSele
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [onReadyChange]);
 
   /** 切换输入源 */
   async function handleSourceChange(value: InputSourceMode) {
-    if (value === source) return;
+    if (saving || (ready && value === source)) return;
+    sourceChangeGeneration.current += 1;
+    setSourceError('');
     setSaving(true);
+    onSavingChange?.(true);
     try {
       await setInputSource(value);
       setSource(value);
+      setReady(true);
+      onReadyChange?.(true);
       // 切到系统/混合模式时刷新一次权限状态（首次使用会触发授权）
       if (value !== 'mic') {
-        const perm = await getSystemAudioPermissionState();
-        setPermGranted(perm.granted);
-        setPermSupported(perm.supported);
+        try {
+          const perm = await getSystemAudioPermissionState();
+          setPermGranted(perm.granted);
+          setPermSupported(perm.supported);
+        } catch (err) {
+          log.warn(`刷新系统声音权限失败: ${err}`);
+        }
       }
     } catch (err) {
       log.error(`切换输入源失败: ${err}`);
+      setReady(false);
+      onReadyChange?.(false);
+      setSourceError('输入源切换失败，请重试');
     } finally {
       setSaving(false);
+      onSavingChange?.(false);
     }
   }
 
@@ -154,6 +182,8 @@ export default function InputSourceSelector({ compact = false }: InputSourceSele
             </div>
           )}
         </div>
+        {!ready && !sourceError && <p className="text-xs text-brand/60">正在读取输入源…</p>}
+        {sourceError && <div className="flex items-center gap-2"><p role="alert" className="text-xs text-red-600">{sourceError}</p>{!ready && <button type="button" className="text-xs text-brand underline" onClick={() => void handleSourceChange(source)}>重试</button>}</div>}
         {needsPermission && !permHintDismissed && (
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
             <span className="text-xs text-amber-800">系统声音采集需「屏幕录制」权限</span>
@@ -196,6 +226,8 @@ export default function InputSourceSelector({ compact = false }: InputSourceSele
       {!compact && (
         <h3 className="text-sm font-medium text-gray-800 mb-3">输入源</h3>
       )}
+      {!ready && !sourceError && <p className="mb-2 text-xs text-brand/60">正在读取输入源…</p>}
+      {sourceError && <div className="mb-2 flex items-center gap-2"><p role="alert" className="text-xs text-red-600">{sourceError}</p>{!ready && <button type="button" className="text-xs text-brand underline" onClick={() => void handleSourceChange(source)}>重试</button>}</div>}
       <div className={`space-y-2 ${compact ? 'flex items-center gap-2 flex-wrap' : ''}`}>
         {SOURCE_OPTIONS.map((opt) => (
           <label

@@ -183,6 +183,11 @@ export interface AppConfig {
 export interface MeetingConfig {
   /** 会议转写/翻译的目标语言（如 zh / en / ja），默认 zh */
   targetLanguage?: string;
+  sourceLanguage?: string;
+  micTargetLanguage?: string;
+  systemTargetLanguage?: string;
+  micSourceLanguage?: string;
+  systemSourceLanguage?: string;
   /** 是否将会议音频保存到本地（默认 false，音频落盘开关） */
   saveAudio?: boolean;
   /** 会议总结报告格式（默认 markdown） */

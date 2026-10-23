@@ -77,6 +77,8 @@ struct StreamingPartialEvent {
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct StreamingFinalEvent {
+    session_id: Option<String>,
+    confirmed: bool,
     /// 语音片段索引
     segment_index: u32,
     /// 版本号（递增，用于防止旧结果覆盖新结果）
@@ -100,6 +102,7 @@ enum RecognitionKind {
 
 /// 识别任务
 struct RecognitionTask {
+    session_id: Option<String>,
     /// 音频样本
     samples: Vec<f32>,
     /// 任务类型
@@ -118,6 +121,7 @@ struct RecognitionTask {
 
 /// 识别结果
 struct RecognitionResult {
+    session_id: Option<String>,
     /// 任务类型
     kind: RecognitionKind,
     /// 片段索引
@@ -719,6 +723,7 @@ fn run_consumer(
     // 全量录音 buffer（共享 Arc，供 Worker 提取分段）
     let full_recording: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
     let mut current_scene_id: String = String::new(); // 当前场景 ID
+    let mut current_meeting_session_id: Option<String> = None;
     let mut recording_start_time: Option<std::time::Instant> = None; // 录音开始时间（用于计算总时长）
 
     // ===== Partial/Final 实时转录状态变量 =====
@@ -783,6 +788,7 @@ fn run_consumer(
         let app_handle = app_handle.clone();
         let scene_id = scene_id.to_string();
         let segment_index = task.segment_index;
+        let session_id = task.session_id.clone();
         let version = task.version;
         let kind = task.kind;
         let start_ms = task.start_ms;
@@ -840,6 +846,7 @@ fn run_consumer(
             );
 
             let result = RecognitionResult {
+                session_id,
                 kind,
                 segment_index,
                 version,
@@ -988,8 +995,8 @@ fn run_consumer(
                     // 模型需要静音帧来判断语音边界和进行正确的流式识别
                     // 直接使用回调中的 frame 参数，而不是从 processed_samples 提取
                     log::debug!("[Streaming] Feeding frame: {} samples", frame.len());
-                    // 累积到全量录音（用于出错时回退或最终输出）
-                    full_recording.lock().unwrap().extend_from_slice(frame);
+                    // 流式识别直接把帧交给 router；这里没有读取全量缓存的路径。
+                    // 不保留整场会议的 PCM，避免长时间同传时内存持续增长。
                     // 输入到 StreamRouter（所有帧都发送，包括静音帧）
                     if let Some(ref router) = stream_router {
                         router.feed(frame);
@@ -1040,6 +1047,7 @@ fn run_consumer(
                             // 递增版本号
                             recognition_version += 1;
                             let task = RecognitionTask {
+                                session_id: current_meeting_session_id.clone(),
                                 samples: segment_buffer.clone(),
                                 kind: RecognitionKind::Partial,
                                 segment_index: partial_segment_index,
@@ -1085,6 +1093,7 @@ fn run_consumer(
                             if speech_started && !segment_buffer.is_empty() {
                                 recognition_version += 1;
                                 let task = RecognitionTask {
+                                    session_id: current_meeting_session_id.clone(),
                                     samples: segment_buffer.clone(),
                                     kind: RecognitionKind::Final,
                                     segment_index: partial_segment_index,
@@ -1129,6 +1138,7 @@ fn run_consumer(
                             // 递增版本号
                             recognition_version += 1;
                             let task = RecognitionTask {
+                                session_id: current_meeting_session_id.clone(),
                                 samples: segment_buffer.clone(),
                                 kind: RecognitionKind::Final,
                                 segment_index: partial_segment_index,
@@ -1186,6 +1196,12 @@ fn run_consumer(
 
         // ===== Partial/Final: 处理识别结果 =====
         while let Ok(recognition) = recognition_rx.try_recv() {
+            if recognition.session_id.is_some()
+                && recognition.session_id != current_meeting_session_id
+            {
+                // 新录音已重置任务计数；迟到结果不能污染预览，也不能扣除新任务名额。
+                continue;
+            }
             match recognition.kind {
                 RecognitionKind::Partial => {
                     // 发送 Partial 事件
@@ -1204,6 +1220,8 @@ fn run_consumer(
                 RecognitionKind::Final => {
                     // 发送 Final 事件
                     let event = StreamingFinalEvent {
+                        session_id: recognition.session_id.clone(),
+                        confirmed: true,
                         segment_index: recognition.segment_index,
                         version: recognition.version,
                         text: recognition.text.clone(),
@@ -1263,6 +1281,11 @@ fn run_consumer(
                     in_speech_segment = false;
                     segment_buffer.clear();
                     current_scene_id = scene_id.clone(); // 保存 scene_id
+                    current_meeting_session_id = if scene_id == "meeting" {
+                        crate::meeting::current_session_id()
+                    } else {
+                        None
+                    };
                     recording_start_time = Some(std::time::Instant::now()); // 记录音开始时间
                     full_recording.lock().unwrap().clear(); // 清空全量录音
 
@@ -1356,6 +1379,7 @@ fn run_consumer(
                                                 let model_manager = model_manager_arc.clone();
                                                 let app_handle = app_handle.clone();
                                                 let scene_id = scene_id.clone();
+                                                let session_id = current_meeting_session_id.clone();
                                                 let stream_active =
                                                     mic_stream_active.as_ref().unwrap().clone();
                                                 move || {
@@ -1367,6 +1391,7 @@ fn run_consumer(
                                                         stream_active,
                                                         TrackSource::Mic,
                                                         "mic",
+                                                        session_id,
                                                     );
                                                 }
                                             });
@@ -1381,6 +1406,7 @@ fn run_consumer(
                                                 let model_manager = model_manager_arc.clone();
                                                 let app_handle = app_handle.clone();
                                                 let scene_id = scene_id.clone();
+                                                let session_id = current_meeting_session_id.clone();
                                                 let stream_active =
                                                     sys_stream_active.as_ref().unwrap().clone();
                                                 move || {
@@ -1392,6 +1418,7 @@ fn run_consumer(
                                                         stream_active,
                                                         TrackSource::System,
                                                         "system",
+                                                        session_id,
                                                     );
                                                 }
                                             });
@@ -1430,6 +1457,7 @@ fn run_consumer(
                                                 let model_manager = model_manager_arc;
                                                 let app_handle = app_handle.clone();
                                                 let scene_id = scene_id.clone();
+                                                let session_id = current_meeting_session_id.clone();
                                                 let stream_active = stream_active.clone();
                                                 move || {
                                                     run_stream_worker(
@@ -1440,6 +1468,7 @@ fn run_consumer(
                                                         stream_active,
                                                         TrackSource::Single,
                                                         source_tag,
+                                                        session_id,
                                                     );
                                                 }
                                             });
@@ -1650,6 +1679,7 @@ fn run_consumer(
 
                             recognition_version += 1;
                             let task = RecognitionTask {
+                                session_id: current_meeting_session_id.clone(),
                                 samples: segment_buffer.clone(),
                                 kind: RecognitionKind::Final,
                                 segment_index: partial_segment_index,
@@ -1697,6 +1727,8 @@ fn run_consumer(
                                     }
                                     RecognitionKind::Final => {
                                         let event = StreamingFinalEvent {
+                                            session_id: recognition.session_id.clone(),
+                                            confirmed: true,
                                             segment_index: recognition.segment_index,
                                             version: recognition.version,
                                             text: recognition.text.clone(),

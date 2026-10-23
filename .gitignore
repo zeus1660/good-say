@@ -113,3 +113,7 @@ SEO/
 
 #本地脚本
 scripts/
+
+# Platform baseline reports and generated runtime staging
+build-reports/
+src-tauri/transcribe-libs/

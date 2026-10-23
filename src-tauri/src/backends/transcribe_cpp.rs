@@ -8,7 +8,7 @@
 //!
 //! GGUF ASR models support various architectures:
 //! - whisper: OpenAI Whisper (supports translation)
-//! - qwen3_asr: Qwen3 Audio models (supports streaming, hotwords)
+//! - qwen3_asr: Qwen3 Audio models (batch ASR in the bundled native engine; no native streaming)
 //! - parakeet: NVIDIA Parakeet models
 //! - voxtral: Mistral Voxtral models
 //! - sensevoice: Alibaba SenseVoice
@@ -544,7 +544,7 @@ impl StreamingBackend for TranscribeCppBackend {
     where
         F: FnOnce(&mut Stream) -> R,
     {
-        self.with_stream_options(StreamOptions::default(), f)
+        self.with_stream_options(StreamOptions::default(), None, f)
     }
 
     /// 使用调用方指定的 StreamOptions 创建 Stream 并执行回调。
@@ -556,7 +556,7 @@ impl StreamingBackend for TranscribeCppBackend {
     /// moonshine 等 token-agreement 家族应用 1 次一致即提交，实时性更强。
     /// 若模型/库不支持该参数组合，底层会忽略相关字段并回退默认行为，
     /// 此处保留 StreamOptions::default() 作为兜底路径（由调用方选择）。
-    fn with_stream_options<F, R>(&self, stream_options: StreamOptions, f: F) -> Option<R>
+    fn with_stream_options<F, R>(&self, stream_options: StreamOptions, language: Option<String>, f: F) -> Option<R>
     where
         F: FnOnce(&mut Stream) -> R,
     {
@@ -570,7 +570,7 @@ impl StreamingBackend for TranscribeCppBackend {
         };
 
         // 创建 Stream（在锁的作用域内）
-        let run_options = RunOptions::default();
+        let run_options = RunOptions { language, ..RunOptions::default() };
 
         // 直接尝试创建 stream，不检查 capabilities
         // 原因：capabilities 检测可能不准确，让 Stream 创建结果决定

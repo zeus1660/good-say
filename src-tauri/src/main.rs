@@ -34,6 +34,9 @@ use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow
 use audio::{AudioCapture, InputSource, MixWeights};
 
 // Re-declare modules in binary crate
+mod voice_reference;
+mod local_voice;
+mod meeting_virtual_output;
 mod activation;
 mod audio;
 mod backends;
@@ -956,6 +959,38 @@ async fn show_window(window: WebviewWindow) -> Result<(), String> {
         error!("Failed to focus window: {}", e);
         format!("Failed to focus window: {}", e)
     })?;
+    Ok(())
+}
+
+#[tauri::command]
+fn show_meeting_subtitle_window(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("meeting-subtitles") {
+        window.show().map_err(|e| e.to_string())?;
+        window.set_focus().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    let mut builder = WebviewWindowBuilder::new(
+        &app,
+        "meeting-subtitles",
+        tauri::WebviewUrl::App("meeting-subtitles.html".into()),
+    )
+    .title("妙话·GoodSay 双语字幕")
+    .inner_size(780.0, 330.0)
+    .min_inner_size(460.0, 200.0)
+    .resizable(true)
+    .transparent(true)
+    .always_on_top(true)
+    .center();
+    #[cfg(windows)]
+    {
+        let webview_dir = crate::paths::application_dir()
+            .map_err(|e| e.to_string())?
+            .join("WebView");
+        std::fs::create_dir_all(&webview_dir).map_err(|e| e.to_string())?;
+        builder = builder.data_directory(webview_dir);
+    }
+    let window = builder.build().map_err(|e| e.to_string())?;
+    let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     Ok(())
 }
 
@@ -2494,6 +2529,7 @@ fn main() {
             is_recording: Mutex::new(false),
         })
         .manage(app_services)
+        .manage(local_voice::LocalVoiceRuntime::default())
         .manage(performance_state)
         .manage(llm_performance_state)
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -2527,6 +2563,18 @@ fn main() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            voice_reference::save_voice_reference,
+            voice_reference::list_voice_references,
+            voice_reference::rename_voice_reference,
+            voice_reference::delete_voice_reference,
+            local_voice::local_voice_available,
+            local_voice::local_voice_model_status,
+            local_voice::download_local_voice_model,
+            local_voice::install_local_voice_runtime,
+            local_voice::local_voice_resource_sample,
+            local_voice::local_voice_prepare,
+            local_voice::local_voice_generate,
+            local_voice::local_voice_release,
             register_shortcut,
             open_microphone_settings,
             open_screen_capture_settings,
@@ -2564,6 +2612,7 @@ fn main() {
             network::fetch_remote_json,
             config_exists,
             show_window,
+            show_meeting_subtitle_window,
             hide_window,
             set_window_visible,
             show_float_panel,
@@ -2580,12 +2629,19 @@ fn main() {
             // 会议模式命令
             meeting::start_meeting_recording,
             meeting::stop_meeting_recording,
+            meeting_virtual_output::list_meeting_virtual_outputs,
+            meeting_virtual_output::start_meeting_virtual_output,
+            meeting_virtual_output::push_meeting_virtual_audio,
+            meeting_virtual_output::meeting_virtual_output_pending_ms,
+            meeting_virtual_output::flush_meeting_virtual_output,
+            meeting_virtual_output::stop_meeting_virtual_output,
             remove_to_trash,
             // 报告库文件读写 command（绕过 fs scope，std::fs 直写）
             report_fs::choose_report_directory,
             report_fs::ensure_report_dir,
             report_fs::ensure_topic_folder,
             report_fs::save_report_file,
+            report_fs::save_subtitle_file,
             report_fs::read_report_file,
             report_fs::list_report_files,
             report_fs::rename_path,

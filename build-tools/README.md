@@ -18,7 +18,7 @@ npm run baseline -- bundle
 - Windows 无 Vulkan SDK 的首轮 CI 可显式使用 `npm run baseline -- bundle --cpu`，只在该次进程关闭原生库 Vulkan 构建。CPU 通过不能视为默认 Vulkan 路线通过，也不代表 GPU 已验证。
 - Node / Rust / CMake / MSVC / WebView2 和所需原生库应先由 CI 环境配置；本脚本不自动安装工具，不读签名私钥，不上传源码或产物。
 - 结果写入忽略目录 `build-reports/<时间>-<平台>-<模式>/`：`report.json` 和各步骤日志。失败返回非零退出码，后续步骤停止。
-- Windows 动态库由 `build.rs` 通过 Cargo 元数据收集到 `src-tauri/transcribe-libs`，配置将其打包到可执行文件旁。旧 `copy-dlls.cjs` 入口只校验，不再从固定 target/release 复制旧文件。
+- Windows 构建显式指定 `x86_64-pc-windows-msvc`。`build.rs` 收集 transcribe 动态库；随后 `copy-dlls.cjs` 从本次 Cargo 产物目录补充 DirectML，并从 Visual Studio 的 `VCToolsRedistDir` 补充 MSVC 运行库。所有 DLL 检查通过后才运行 NSIS 打包。Cargo 产物目录由 metadata 解析，支持 `CARGO_TARGET_DIR`。
 
 ## Gitee Windows 仓库接入
 

@@ -47,3 +47,5 @@ The approved final removal list (38 whole files and the Mac-only branches in sha
 Windows cleanup commit: `4bb53f9` (local only; not pushed).
 
 W0-T5 Windows verification: CPU and Vulkan check/release, NSIS bundle, installed-app startup, runtime DLL loading, and data-preserving uninstall. Reports: `build-reports/2026-11-05T04-37-00-247Z-win32-check/`, `2026-11-05T04-38-43-069Z-win32-release/`, `2026-11-05T04-42-31-278Z-win32-check/`, `2026-11-05T04-43-01-194Z-win32-release/`, `2026-11-05T04-46-03-201Z-win32-bundle/`, and `build-reports/manual/W0-T5/`. These pre-commit build reports identify the previous commit and a dirty working tree; they are not a clean-commit build.
+
+Clean-tree verification on Windows commit `1f54b58` (which includes W0-T5): CPU check/release (`build-reports/2026-11-05T05-08-28-390Z-win32-check/`, `2026-11-05T05-09-01-960Z-win32-release/`), default Vulkan check/release (`2026-11-05T05-12-06-637Z-win32-check/`, `2026-11-05T05-12-35-016Z-win32-release/`), and NSIS bundle (`2026-11-05T05-15-33-325Z-win32-bundle/`). All five reports have `result: passed` and `source.worktree_clean: true`.

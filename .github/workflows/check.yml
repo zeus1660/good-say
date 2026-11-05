@@ -1,6 +1,9 @@
 name: Windows client compile checks
 
 on:
+  push:
+    branches:
+      - feat/windows-port
   pull_request:
   workflow_dispatch:
 

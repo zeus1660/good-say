@@ -11,8 +11,7 @@ const windowsTarget = 'x86_64-pc-windows-msvc';
 if (!['check', 'release', 'bundle'].includes(mode) || process.argv.slice(3).some(arg => arg !== '--cpu')) {
   throw new Error('Usage: npm run baseline -- check|release|bundle [--cpu]');
 }
-if (!['darwin', 'win32'].includes(process.platform)) throw new Error('Use a native macOS or Windows build machine.');
-if (cpu && process.platform !== 'win32') throw new Error('--cpu is a Windows baseline lane only.');
+if (process.platform !== 'win32') throw new Error('Use a native Windows build machine.');
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const output = join(root, 'build-reports', `${stamp}-${process.platform}-${mode}`);
 mkdirSync(output, { recursive: true });
@@ -57,24 +56,21 @@ try {
     await run('ui-styles', process.execPath, ['copy-css.mjs'], join(root, 'packages/goodsay-ui'));
     await run('frontend-types', process.execPath, [tsc]);
     await run('frontend-build', process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build']);
-    await run('rust-check', 'cargo', ['check', '--locked',
-      ...(process.platform === 'win32' ? ['--target', windowsTarget] : [])], join(root, 'src-tauri'));
+    await run('rust-check', 'cargo', ['check', '--locked', '--target', windowsTarget], join(root, 'src-tauri'));
   } else {
     const cli = join(root, 'node_modules/@tauri-apps/cli/tauri.js');
-    const targetArgs = process.platform === 'win32' ? ['--target', windowsTarget] : [];
+    const targetArgs = ['--target', windowsTarget];
     await run('tauri-release', process.execPath,
       [cli, 'build', '--ci', '--no-bundle', ...targetArgs, '--', '--locked']);
-    if (process.platform === 'win32') {
-      const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1'],
-        { cwd: join(root, 'src-tauri'), env, encoding: 'utf8' }));
-      const artifacts = join(metadata.target_directory, windowsTarget, 'release');
-      await run('windows-runtime', process.execPath,
-        [join(root, 'src-tauri/copy-dlls.cjs'), artifacts, ...(cpu ? ['--cpu'] : [])]);
-    }
+    const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1'],
+      { cwd: join(root, 'src-tauri'), env, encoding: 'utf8' }));
+    const artifacts = join(metadata.target_directory, windowsTarget, 'release');
+    await run('windows-runtime', process.execPath,
+      [join(root, 'src-tauri/copy-dlls.cjs'), artifacts, ...(cpu ? ['--cpu'] : [])]);
     if (mode === 'bundle') {
       // Stage all runtime DLLs before bundling. These unsigned artifacts are not release updates.
       await run('tauri-bundle', process.execPath, [cli, 'bundle', '--ci', ...targetArgs,
-        '--bundles', process.platform === 'win32' ? 'nsis' : 'app', '--no-sign',
+        '--bundles', 'nsis', '--no-sign',
         '--config', JSON.stringify({ bundle: { createUpdaterArtifacts: false } })]);
     }
   }

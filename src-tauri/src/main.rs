@@ -1,5 +1,4 @@
 // Windows: 隐藏 CMD 控制台窗口
-// macOS/Linux: 不需要此属性
 #![cfg_attr(windows, windows_subsystem = "windows")]
 use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
@@ -150,50 +149,14 @@ fn clear_app_config(keys: Option<Vec<String>>) -> Result<(), String> {
     crate::catalog::clear_app_config(keys.unwrap_or_default())
 }
 
-/// 打开 macOS 系统设置中的麦克风隐私页面。
-/// 使用系统 `open` 命令处理 x-apple.systempreferences scheme，
-/// 避免 Tauri opener 插件对非 http(s) URL 的拦截。
 #[tauri::command]
 fn open_microphone_settings() -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        let status = std::process::Command::new("open")
-            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
-            .status()
-            .map_err(|e| format!("Failed to launch open: {}", e))?;
-        if !status.success() {
-            return Err(format!("open exited with status: {:?}", status.code()));
-        }
-        info!("Opened system settings microphone privacy page");
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        return Err("Only supported on macOS".into());
-    }
-    Ok(())
+    Err("Windows 麦克风隐私设置将在 W1 接入".into())
 }
 
-/// 打开 macOS 系统设置中的屏幕录制隐私页面。
-/// 使用系统 `open` 命令处理 x-apple.systempreferences scheme，
-/// 避免 Tauri opener 插件对非 http(s) URL 的拦截。
 #[tauri::command]
 fn open_screen_capture_settings() -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        let status = std::process::Command::new("open")
-            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
-            .status()
-            .map_err(|e| format!("Failed to launch open: {}", e))?;
-        if !status.success() {
-            return Err(format!("open exited with status: {:?}", status.code()));
-        }
-        info!("Opened system settings screen capture privacy page");
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        return Err("Only supported on macOS".into());
-    }
-    Ok(())
+    Err("Windows 系统声音采集尚未接入".into())
 }
 
 /// 查询当前默认音频输出设备类型。
@@ -201,134 +164,12 @@ fn open_screen_capture_settings() -> Result<(), String> {
 /// 用于 mixed/system 模式下提示用户佩戴耳机，避免扬声器回授影响识别。
 #[tauri::command]
 fn get_audio_output_kind() -> String {
-    #[cfg(target_os = "macos")]
-    {
-        use std::ffi::c_void;
-
-        #[repr(C)]
-        #[derive(Clone, Copy)]
-        struct AudioObjectPropertyAddress {
-            m_selector: u32,
-            m_scope: u32,
-            m_element: u32,
-        }
-
-        // 'dOut' / 'trns' / 'glob' / main element
-        const PROP_DEFAULT_OUTPUT_DEVICE: u32 = 0x644F7574;
-        const PROP_TRANSPORT_TYPE: u32 = 0x74726E73;
-        const SCOPE_GLOBAL: u32 = 0x676C6F62;
-        const ELEMENT_MAIN: u32 = 0;
-
-        // 'hdph'（有线耳机）/ 'blue'（蓝牙耳机）
-        const TRANSPORT_HEADPHONES: u32 = 0x68647068;
-        const TRANSPORT_BLUETOOTH: u32 = 0x626C7565;
-
-        #[link(name = "CoreAudio", kind = "framework")]
-        extern "C" {
-            fn AudioObjectGetPropertyDataSize(
-                object_id: u32,
-                address: *const AudioObjectPropertyAddress,
-                qualifier_data_size: usize,
-                qualifier_data: *const c_void,
-                data_size: *mut usize,
-            ) -> i32;
-            fn AudioObjectGetPropertyData(
-                object_id: u32,
-                address: *const AudioObjectPropertyAddress,
-                qualifier_data_size: usize,
-                qualifier_data: *const c_void,
-                data_size: *mut usize,
-                data: *mut c_void,
-            ) -> i32;
-        }
-
-        fn get_prop_u32(device: u32, selector: u32) -> Option<u32> {
-            let addr = AudioObjectPropertyAddress {
-                m_selector: selector,
-                m_scope: SCOPE_GLOBAL,
-                m_element: ELEMENT_MAIN,
-            };
-            let mut size: usize = 0;
-            let status = unsafe {
-                AudioObjectGetPropertyDataSize(device, &addr, 0, std::ptr::null(), &mut size)
-            };
-            if status != 0 || size < 4 {
-                return None;
-            }
-            let mut val: u32 = 0;
-            let status = unsafe {
-                AudioObjectGetPropertyData(
-                    device,
-                    &addr,
-                    0,
-                    std::ptr::null(),
-                    &mut size,
-                    &mut val as *mut u32 as *mut c_void,
-                )
-            };
-            if status != 0 {
-                return None;
-            }
-            Some(val)
-        }
-
-        // kAudioObjectSystemObject = 0
-        match get_prop_u32(0, PROP_DEFAULT_OUTPUT_DEVICE) {
-            Some(device) if device != 0 => match get_prop_u32(device, PROP_TRANSPORT_TYPE) {
-                Some(t) if t == TRANSPORT_HEADPHONES || t == TRANSPORT_BLUETOOTH => {
-                    "headphone".into()
-                }
-                Some(_) => "speaker".into(),
-                None => "unknown".into(),
-            },
-            _ => "unknown".into(),
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        "unknown".into()
-    }
+    "unknown".into()
 }
 
-/// 查询麦克风权限的真实 TCC 状态。
-/// 返回值为字符串: "granted" | "denied" | "notDetermined" | "restricted"。
-/// 非 macOS 平台恒为 "granted"（无此权限体系）。
 #[tauri::command]
 fn check_microphone_permission() -> String {
-    #[cfg(target_os = "macos")]
-    {
-        microphone_permission_status_macos()
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        "granted".to_string()
-    }
-}
-
-// 链接 macOS 系统框架 AVFoundation，用于查询 TCC 麦克风权限状态
-#[cfg(target_os = "macos")]
-#[link(name = "AVFoundation", kind = "framework")]
-extern "C" {}
-
-#[cfg(target_os = "macos")]
-fn microphone_permission_status_macos() -> String {
-    use objc::{class, msg_send, sel, sel_impl};
-    use objc::runtime::Object;
-
-    unsafe {
-        // AVMediaTypeAudio 常量对应的四字符码为 "soun"（AVMediaFormat.h 定义）
-        let media_type: *const Object =
-            msg_send![class!(NSString), stringWithUTF8String: b"soun\0".as_ptr() as *const i8];
-        // AVAuthorizationStatus: 0=notDetermined, 1=restricted, 2=denied, 3=authorized
-        let status: i64 =
-            msg_send![class!(AVCaptureDevice), authorizationStatusForMediaType: media_type];
-        match status {
-            3 => "granted".to_string(),
-            1 => "restricted".to_string(),
-            2 => "denied".to_string(),
-            _ => "notDetermined".to_string(),
-        }
-    }
+    "granted".to_string()
 }
 
 #[tauri::command]
@@ -598,80 +439,7 @@ fn is_terminal_window() -> bool {
     }
 }
 
-/// Detect if the current foreground application is a terminal on macOS
-/// Uses NSWorkspace to get the frontmost application's bundle identifier
-#[cfg(target_os = "macos")]
-fn is_terminal_window() -> bool {
-    use cocoa::foundation::NSString;
-    use objc::{class, msg_send, sel, sel_impl};
-    use objc::runtime::Object;
-
-    unsafe {
-        // Get NSWorkspace shared instance
-        let workspace: *mut Object = msg_send![class!(NSWorkspace), sharedWorkspace];
-        if workspace.is_null() {
-            info!("[is_terminal_window] Failed to get NSWorkspace");
-            return false;
-        }
-
-        // Get the frontmost application (NSRunningApplication)
-        let frontmost_app: *mut Object = msg_send![workspace, frontmostApplication];
-        if frontmost_app.is_null() {
-            info!("[is_terminal_window] No frontmost application");
-            return false;
-        }
-
-        // Get bundle identifier (NSString)
-        let bundle_id: *mut Object = msg_send![frontmost_app, bundleIdentifier];
-        if bundle_id.is_null() {
-            info!("[is_terminal_window] No bundle identifier");
-            return false;
-        }
-
-        // Convert to Rust string
-        let bundle_str = NSString::UTF8String(bundle_id);
-        if bundle_str.is_null() {
-            return false;
-        }
-
-        let c_str = std::ffi::CStr::from_ptr(bundle_str);
-        let bundle_id_str = c_str.to_string_lossy().to_lowercase();
-
-        // macOS terminal bundle identifiers
-        let terminal_bundles = [
-            "com.apple.terminal",         // macOS Terminal.app
-            "com.googlecode.iterm2",      // iTerm2
-            "io.alacritty",               // Alacritty
-            "com.github.wez.wezterm",     // WezTerm
-            "dev.warp.warp-stable",       // Warp
-            "com.mitchellh.ghostty",      // Ghostty
-            "org.hammerspoon.Hammerspoon",// Hammerspoon (often used with terminal)
-            "com.kovidgoyal.kitty",       // Kitty
-            "net.kovidgoyal.kitty",       // Kitty (alternative)
-            "com.github.alacritty",       // Alacritty (alternative)
-            "org.vim.macvim",             // MacVim (terminal-like)
-            "com.apple.dt.Xcode",         // Xcode (has terminal)
-        ];
-
-        for terminal_bundle in terminal_bundles {
-            if bundle_id_str.contains(terminal_bundle) {
-                info!(
-                    "[is_terminal_window] Detected terminal by bundle: {}",
-                    bundle_id_str
-                );
-                return true;
-            }
-        }
-
-        info!(
-            "[is_terminal_window] Not a terminal. Bundle: {}",
-            bundle_id_str
-        );
-        false
-    }
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(windows))]
 fn is_terminal_window() -> bool {
     // On other platforms (Linux, etc.), default to Ctrl+V
     false
@@ -688,7 +456,7 @@ async fn get_registered_shortcuts(app: AppHandle) -> Result<Vec<String>, String>
 }
 
 /// 静默检查辅助功能权限，不修改系统授权状态。
-/// （macOS 查询 AX 信任状态，不弹任何系统弹窗；Windows 恒为 true）
+/// Windows 恒为 true；麦克风访问由设备打开结果判断。
 #[tauri::command]
 fn check_accessibility_permission(app: AppHandle) -> bool {
     let identifier = app.config().identifier.clone();
@@ -707,17 +475,13 @@ fn request_accessibility_permission(app: AppHandle) -> bool {
     permissions::request_accessibility(&app.config().identifier)
 }
 
-/// 重置输入监控权限条目（仅 macOS 有效）。
-/// 重置后需要调用 keyhook 的 startListen 来触发授权引导。
-/// 注意：调用此函数前应先确认辅助功能权限已授权。
+/// Windows 不使用输入监控权限条目。
 #[tauri::command]
 fn reset_input_monitoring_permission(app: AppHandle) {
     permissions::reset_input_monitoring(&app.config().identifier);
 }
 
-/// 检查应用签名是否变化（仅 macOS 有效）。
-/// 签名变化时，会自动清理旧的授权条目。
-/// 返回 true 表示签名变化（已执行清理）。
+/// Windows 不使用应用签名变化检查。
 #[tauri::command]
 fn check_signature_changed() -> bool {
     permissions::check_signature_changed()
@@ -770,69 +534,6 @@ async fn simulate_input(app: AppHandle, text: String) -> Result<(), String> {
     info!("[simulate_input] Is terminal window: {}", is_terminal);
 
     // 4. Create enigo instance and simulate keystrokes
-    // On macOS, both Enigo::new() and key() must run on main thread
-    #[cfg(target_os = "macos")]
-    {
-        use dispatch2::DispatchQueue;
-        use std::sync::{Arc, Mutex};
-
-        info!("[simulate_input] Using Cmd+V for macOS");
-
-        // exec_sync doesn't support return values, use Arc<Mutex> to pass errors
-        let error_msg = Arc::new(Mutex::new(None::<String>));
-        let error_msg_clone = error_msg.clone();
-
-        DispatchQueue::main().exec_sync(move || {
-            // 关闭 enigo 内置的系统授权弹窗：无权限时不再每次转录都弹系统窗，
-            // 而是返回结构化错误，由前端做一次性引导（文字已写入剪贴板，可手动 ⌘V）
-            let settings = Settings {
-                open_prompt_to_get_permissions: false,
-                ..Settings::default()
-            };
-            let mut enigo = match Enigo::new(&settings) {
-                Ok(e) => e,
-                Err(enigo::NewConError::NoPermission) => {
-                    error!("[simulate_input] macOS accessibility permission denied; text kept in clipboard");
-                    *error_msg_clone.lock().unwrap() = Some("ACCESSIBILITY_DENIED".to_string());
-                    return;
-                }
-                Err(e) => {
-                    error!("[simulate_input] FAILED to create enigo instance: {}", e);
-                    *error_msg_clone.lock().unwrap() = Some(format!("Failed to create enigo instance: {}", e));
-                    return;
-                }
-            };
-
-            if let Err(e) = enigo.key(Key::Meta, enigo::Direction::Press) {
-                error!("[simulate_input] FAILED to press Meta: {}", e);
-                *error_msg_clone.lock().unwrap() = Some(format!("Failed to press Meta: {}", e));
-                return;
-            }
-
-            std::thread::sleep(std::time::Duration::from_millis(30));
-
-            if let Err(e) = enigo.key(Key::Unicode('v'), enigo::Direction::Click) {
-                error!("[simulate_input] FAILED to click V: {}", e);
-                *error_msg_clone.lock().unwrap() = Some(format!("Failed to click V: {}", e));
-                return;
-            }
-
-            std::thread::sleep(std::time::Duration::from_millis(30));
-
-            if let Err(e) = enigo.key(Key::Meta, enigo::Direction::Release) {
-                error!("[simulate_input] FAILED to release Meta: {}", e);
-                *error_msg_clone.lock().unwrap() = Some(format!("Failed to release Meta: {}", e));
-                return;
-            }
-        });
-
-        // Check if any error occurred
-        if let Some(err) = error_msg.lock().unwrap().take() {
-            return Err(err);
-        }
-        info!("[simulate_input] Paste operation completed");
-    }
-
     #[cfg(target_os = "windows")]
     {
         let mut enigo = Enigo::new(&Settings::default()).map_err(|e| {
@@ -1076,35 +777,6 @@ fn force_overlay_topmost(window: &WebviewWindow) {
     });
 }
 
-/// Forces the float panel to stay above normal windows on macOS.
-/// Tauri's always_on_top maps to NSFloatingWindowLevel, which can still be
-/// covered by full-screen apps or newly focused windows; raising the level
-/// and joining all spaces / full-screen keeps the pill visible.
-#[cfg(target_os = "macos")]
-fn force_overlay_topmost_macos(window: &WebviewWindow) {
-    use objc::{msg_send, sel, sel_impl};
-    use objc::runtime::Object;
-
-    let window_clone = window.clone();
-    let _ = window.run_on_main_thread(move || {
-        let ns_window_ptr = window_clone.ns_window().unwrap_or(std::ptr::null_mut());
-        if ns_window_ptr.is_null() {
-            warn!("[force_overlay_topmost_macos] Failed to get NSWindow");
-            return;
-        }
-        let ns_window = ns_window_ptr as *mut Object;
-        unsafe {
-            // kCGStatusWindowLevel (25)：高于普通窗口与 Dock 弹层，悬浮提示不会被覆盖
-            let level: isize = 25;
-            let _: () = msg_send![ns_window, setLevel: level];
-            // NSWindowCollectionBehavior: CanJoinAllSpaces | Stationary | FullScreenAuxiliary
-            let behavior: u64 = 1 << 0 | 1 << 3 | 1 << 4;
-            let _: () = msg_send![ns_window, setCollectionBehavior: behavior];
-            info!("[force_overlay_topmost_macos] NSWindow level raised & full-screen auxiliary set");
-        }
-    });
-}
-
 /// Show the float panel at the bottom center of the screen
 #[tauri::command]
 async fn show_float_panel(app: AppHandle, state: FloatPanelState) -> Result<(), String> {
@@ -1226,10 +898,6 @@ async fn show_float_panel(app: AppHandle, state: FloatPanelState) -> Result<(), 
                 .map_err(|e| format!("Failed to show float panel: {}", e))?;
         }
 
-        // macOS 强制置顶（防止被普通窗口或全屏应用遮挡）
-        #[cfg(target_os = "macos")]
-        force_overlay_topmost_macos(&float_window);
-
         info!("[show_float_panel] Float panel shown successfully");
 
         // Mark as shown
@@ -1248,9 +916,6 @@ async fn show_float_panel(app: AppHandle, state: FloatPanelState) -> Result<(), 
         #[cfg(windows)]
         force_overlay_topmost(&float_window);
 
-        // macOS 同理：刷新置顶级别
-        #[cfg(target_os = "macos")]
-        force_overlay_topmost_macos(&float_window);
     }
 
     info!("Float panel shown successfully");
@@ -1393,14 +1058,6 @@ async fn open_model_folder(model_id: String) -> Result<(), String> {
             .map_err(|e| format!("Failed to open folder: {}", e))?;
     }
 
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .args(["-R", &path_to_open.to_string_lossy()])
-            .spawn()
-            .map_err(|e| format!("Failed to open folder: {}", e))?;
-    }
-
     #[cfg(target_os = "linux")]
     {
         std::process::Command::new("xdg-open")
@@ -1518,47 +1175,6 @@ async fn enable_autostart() -> Result<(), String> {
         info!("Autostart enabled successfully via registry");
     }
 
-    #[cfg(target_os = "macos")]
-    {
-        let plist_path = dirs::home_dir()
-            .map(|p| p.join("Library/LaunchAgents/com.miaohua.desktop.plist"))
-            .ok_or("无法获取用户主目录")?;
-
-        let exe_path = std::env::current_exe()
-            .map_err(|e| format!("获取可执行文件路径失败: {}", e))?;
-
-        let plist_content = format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key>
-    <string>com.miaohua.desktop</string>
-    <key>ProgramArguments</key>
-    <array>
-        <string>{}</string>
-    </array>
-    <key>RunAtLoad</key>
-    <true/>
-    <key>KeepAlive</key>
-    <false/>
-</dict>
-</plist>"#,
-            exe_path.display()
-        );
-
-        // 确保 LaunchAgents 目录存在
-        if let Some(parent) = plist_path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("创建 LaunchAgents 目录失败: {}", e))?;
-        }
-
-        std::fs::write(&plist_path, plist_content)
-            .map_err(|e| format!("写入 plist 文件失败: {}", e))?;
-
-        info!("Autostart enabled successfully via LaunchAgent");
-    }
-
     Ok(())
 }
 
@@ -1586,21 +1202,6 @@ async fn disable_autostart() -> Result<(), String> {
         }
     }
 
-    #[cfg(target_os = "macos")]
-    {
-        let plist_path = dirs::home_dir()
-            .map(|p| p.join("Library/LaunchAgents/com.miaohua.desktop.plist"))
-            .ok_or("无法获取用户主目录")?;
-
-        if plist_path.exists() {
-            std::fs::remove_file(&plist_path)
-                .map_err(|e| format!("删除 plist 文件失败: {}", e))?;
-            info!("Autostart disabled successfully via LaunchAgent removal");
-        } else {
-            info!("LaunchAgent plist not found, nothing to disable");
-        }
-    }
-
     Ok(())
 }
 
@@ -1619,16 +1220,7 @@ async fn is_autostart_enabled() -> Result<bool, String> {
         return Ok(false);
     }
 
-    #[cfg(target_os = "macos")]
-    {
-        let plist_path = dirs::home_dir()
-            .map(|p| p.join("Library/LaunchAgents/com.miaohua.desktop.plist"))
-            .ok_or("无法获取用户主目录")?;
-
-        return Ok(plist_path.exists());
-    }
-
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(not(windows))]
     Ok(false)
 }
 
@@ -1793,6 +1385,9 @@ async fn set_input_source(app: AppHandle, source: String) -> Result<(), String> 
 
     let input_source = InputSource::from_str(&source)
         .ok_or_else(|| format!("未知输入源: {}（可选 mic / system / mixed）", source))?;
+    if input_source != InputSource::Mic {
+        return Err("Windows 系统声音采集尚未接入".into());
+    }
 
     // 持久到 AppState
     {
@@ -1881,24 +1476,12 @@ struct SystemAudioPermissionState {
     supported: bool,
 }
 
-/// 查询系统声音采集权限状态（macOS 屏幕录制权限）
 #[tauri::command]
 async fn get_system_audio_permission_state() -> Result<SystemAudioPermissionState, String> {
-    #[cfg(target_os = "macos")]
-    {
-        use audio::has_screen_capture_permission;
-        Ok(SystemAudioPermissionState {
-            granted: has_screen_capture_permission(),
-            supported: true,
-        })
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        Ok(SystemAudioPermissionState {
-            granted: false,
-            supported: false,
-        })
-    }
+    Ok(SystemAudioPermissionState {
+        granted: false,
+        supported: false,
+    })
 }
 
 /// Pre-initialize audio capture to reduce latency on first recording
@@ -2988,16 +2571,6 @@ fn main() {
                                 }
                             }
 
-                            // 【macOS Metal 修复】等待 GPU 操作完成
-                            // Metal 的 ResidencySet 需要等待所有 GPU 操作完成才能正确销毁
-                            // 否则在退出时会触发断言错误：GGML_ASSERT([rsets->data count] == 0)
-                            #[cfg(target_os = "macos")]
-                            {
-                                info!("[Quit] 等待 Metal 资源同步...");
-                                std::thread::sleep(std::time::Duration::from_millis(100));
-                                info!("[Quit] Metal 资源同步完成");
-                            }
-
                             info!("[Quit] 所有资源清理完成，退出应用");
                             app.exit(0);
                         }
@@ -3274,18 +2847,5 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
-    // 运行应用并处理 macOS Dock 图标点击重新打开窗口
-    app.run(|app, event| {
-        #[cfg(target_os = "macos")]
-        if let tauri::RunEvent::Reopen { has_visible_windows, .. } = event {
-            // has_visible_windows 为 false 表示没有可见窗口，需要重新显示
-            if !has_visible_windows {
-                if let Some(main_window) = app.get_webview_window("main") {
-                    info!("[macOS] Reopening main window on Dock click");
-                    let _ = main_window.show();
-                    let _ = main_window.set_focus();
-                }
-            }
-        }
-    });
+    app.run(|_, _| {});
 }

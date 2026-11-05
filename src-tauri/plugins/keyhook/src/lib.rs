@@ -8,8 +8,6 @@ use tauri::Emitter;
 #[cfg(target_os = "windows")]
 mod windows;
 
-#[cfg(target_os = "macos")]
-mod macos;
 
 /// 键盘事件 payload
 #[derive(Clone, serde::Serialize)]
@@ -90,8 +88,6 @@ fn start_listen(app: tauri::AppHandle) {
     #[cfg(target_os = "windows")]
     windows::start_hook_thread();
 
-    #[cfg(target_os = "macos")]
-    macos::start_hook_thread();
 }
 
 /// 停止监听键盘事件
@@ -106,8 +102,6 @@ fn stop_listen() {
     #[cfg(target_os = "windows")]
     windows::stop_hook_thread();
 
-    #[cfg(target_os = "macos")]
-    macos::stop_hook_thread();
 
     if let Ok(mut guard) = APP_HANDLE.lock() {
         *guard = None;

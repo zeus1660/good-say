@@ -10,7 +10,6 @@
   },
   "app": {
     "withGlobalTauri": true,
-    "macOSPrivateApi": true,
     "windows": [],
     "security": {
       "csp": "default-src 'self' asset: tauri:; base-uri 'self'; object-src 'none'; frame-src 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost data: blob: https:; font-src 'self' asset: data:; media-src 'self' asset: blob:; worker-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost https: http://localhost:* http://127.0.0.1:* ws://localhost:1421 ws://127.0.0.1:1421"
@@ -20,9 +19,7 @@
     "active": true,
     "createUpdaterArtifacts": true,
     "targets": [
-      "nsis",
-      "dmg",
-      "app"
+      "nsis"
     ],
     "icon": [
       "icons/64x64.png",
@@ -32,13 +29,7 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "resources/models/*": "resources/models/",
-      "../build-tools/mac-local-voice-worker.py": "resources/voice/mac-local-voice-worker.py",
-      "../build-tools/mac_qwen_session.py": "resources/voice/mac_qwen_session.py",
-      "../build-tools/mac-tts-requirements.lock.txt": "resources/voice/mac-tts-requirements.lock.txt"
-    },
-    "macOS": {
-      "entitlements": "./entitlements.plist"
+      "resources/models/*": "resources/models/"
     },
     "windows": {
       "nsis": {

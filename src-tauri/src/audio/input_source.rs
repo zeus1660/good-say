@@ -1,7 +1,7 @@
 //! 输入源枚举与混音权重
 //!
 //! 会议/同传模式支持三种输入源：仅麦克风 / 仅系统声音 / 麦克风+系统声音混合。
-//! 接口设计为平台无关：macOS 用 ScreenCaptureKit，Windows 后续可接 WASAPI loopback。
+//! Windows 系统声音采集将在 W4 接入。
 
 use serde::{Deserialize, Serialize};
 
@@ -12,7 +12,7 @@ pub enum InputSource {
     /// 仅麦克风（现有 cpal 采集）
     #[default]
     Mic,
-    /// 仅系统声音（ScreenCaptureKit / WASAPI loopback）
+    /// 仅系统声音（待接入 Windows 采集后端）
     System,
     /// 麦克风 + 系统声音 并行采集加权混音
     Mixed,

@@ -1231,7 +1231,7 @@ pub fn delete_downloaded_model(filename: String) -> Result<String, String> {
     Ok(filename)
 }
 
-/// 在文件管理器中显示指定模型文件（macOS: open -R，Windows: explorer /select）
+/// 在文件管理器中显示指定模型文件
 #[tauri::command]
 pub fn open_downloaded_model(filename: String) -> Result<(), String> {
     validate_model_filename(&filename)?;
@@ -1241,14 +1241,6 @@ pub fn open_downloaded_model(filename: String) -> Result<(), String> {
 
     if !path.is_file() {
         return Err(format!("模型文件不存在: {}", filename));
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .args(["-R", &path.to_string_lossy()])
-            .spawn()
-            .map_err(|e| format!("打开文件夹失败: {}", e))?;
     }
 
     #[cfg(target_os = "windows")]
@@ -1266,14 +1258,6 @@ pub fn open_downloaded_model(filename: String) -> Result<(), String> {
 #[tauri::command]
 pub fn open_models_directory() -> Result<(), String> {
     let dir = crate::paths::models_dir()?;
-
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(&dir)
-            .spawn()
-            .map_err(|e| format!("打开文件夹失败: {}", e))?;
-    }
 
     #[cfg(target_os = "windows")]
     {

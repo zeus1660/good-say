@@ -15,8 +15,6 @@ use super::streaming::{run_stream_worker, StreamingTextEvent, TrackSource};
 use super::{
     SensitivityLevel, SileroVad, SmoothedVad, VadFrame, VoiceActivityDetector, WHISPER_SAMPLE_RATE,
 };
-#[cfg(target_os = "macos")]
-use super::system_capture::{needs_system_capture, SystemCapture};
 use crate::backends::probe_gguf_capabilities;
 use std::path::PathBuf;
 
@@ -253,9 +251,6 @@ pub struct AudioCapture {
     input_source: InputSource,
     /// 混音权重（系统声 / 麦克风）
     mix_weights: Mutex<MixWeights>,
-    /// 系统声音采集器（仅 macOS；保持 Option 以在非 mac 平台为空）
-    #[cfg(target_os = "macos")]
-    system_capture: Option<Mutex<Option<SystemCapture>>>,
 }
 
 impl AudioCapture {
@@ -293,8 +288,6 @@ impl AudioCapture {
             app_handle,
             input_source: InputSource::Mic,
             mix_weights: Mutex::new(MixWeights::default()),
-            #[cfg(target_os = "macos")]
-            system_capture: None,
         })
     }
 
@@ -312,16 +305,8 @@ impl AudioCapture {
         let (cmd_tx, cmd_rx) = mpsc::channel::<Cmd>();
         let (init_tx, init_rx) = mpsc::sync_channel::<Result<(), String>>(1);
 
-        // 系统声音通道：无论当前输入源为何都预先创建，保证后续可动态切换
-        #[cfg(target_os = "macos")]
-        let (sys_tx, sys_rx) = mpsc::channel::<Vec<f32>>();
-        #[cfg(not(target_os = "macos"))]
+        // Windows 系统声音后端将在 W4 接入，保留共用的双轨队列。
         let (_sys_tx, sys_rx) = mpsc::channel::<Vec<f32>>();
-        #[cfg(target_os = "macos")]
-        {
-            let sys_capture = SystemCapture::new(sys_tx);
-            self.system_capture = Some(Mutex::new(Some(sys_capture)));
-        }
 
         // 仅系统声音模式不要求麦克风设备存在
         let device = if self.input_source == InputSource::System {
@@ -458,9 +443,9 @@ impl AudioCapture {
         let start_time = std::time::Instant::now();
         log::info!("[TIMING] [Capture] AudioCapture::start() 入口 - at: {}ms (from start: 0ms)", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
 
-        // 根据当前输入源启停系统声音采集（mic 模式停、system/mixed 模式起）
-        self.apply_system_capture_for_source()
-            .map_err(|e| anyhow::anyhow!(e))?;
+        if self.input_source != InputSource::Mic {
+            return Err(anyhow::anyhow!("Windows 系统声音采集尚未接入"));
+        }
 
         if let Some(tx) = &self.cmd_tx {
             tx.send(Cmd::Start(scene_id.to_string()))?;
@@ -495,15 +480,6 @@ impl AudioCapture {
             let _ = h.join();
         }
         self.device = None;
-        // 停止系统声音采集
-        #[cfg(target_os = "macos")]
-        if let Some(sys_mutex) = self.system_capture.take() {
-            if let Ok(mut guard) = sys_mutex.lock() {
-                if let Some(sys) = guard.as_mut() {
-                    sys.stop();
-                }
-            }
-        }
         Ok(())
     }
 
@@ -511,9 +487,10 @@ impl AudioCapture {
     ///
     /// 会同步更新 worker 内的输入源，并在录音中动态启停系统声音采集。
     pub fn set_input_source(&mut self, source: InputSource) -> Result<()> {
+        if source != InputSource::Mic {
+            return Err(anyhow::anyhow!("Windows 系统声音采集尚未接入"));
+        }
         self.input_source = source;
-        self.apply_system_capture_for_source()
-            .map_err(|e| anyhow::anyhow!(e))?;
         if let Some(tx) = &self.cmd_tx {
             let _ = tx.send(Cmd::SetInputSource(source));
         }
@@ -550,33 +527,6 @@ impl AudioCapture {
         }
         // When the worker is closed, AppState retains the requested value and
         // start_vad_recording reapplies it after open().
-        Ok(())
-    }
-
-    /// 根据当前输入源启停系统声音采集（幂等）
-    fn apply_system_capture_for_source(&self) -> Result<(), String> {
-        #[cfg(target_os = "macos")]
-        {
-            if let Some(sys_mutex) = &self.system_capture {
-                let mut guard = sys_mutex
-                    .lock()
-                    .map_err(|e| format!("Failed to lock system capture: {e}"))?;
-                let need = needs_system_capture(self.input_source);
-                match guard.as_mut() {
-                    Some(sys) if need => {
-                        if !sys.is_running() {
-                            sys.start()?;
-                        }
-                    }
-                    Some(sys) if !need => {
-                        if sys.is_running() {
-                            sys.stop();
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
         Ok(())
     }
 

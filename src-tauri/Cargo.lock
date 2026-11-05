@@ -944,35 +944,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cocoa"
-version = "0.26.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad36507aeb7e16159dfe68db81ccc27571c3ccd4b76fb2fb72fc59e7a4b1b64c"
-dependencies = [
- "bitflags 2.11.0",
- "block",
- "cocoa-foundation",
- "core-foundation 0.10.1",
- "core-graphics 0.24.0",
- "foreign-types 0.5.0",
- "libc",
- "objc",
-]
-
-[[package]]
-name = "cocoa-foundation"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "81411967c50ee9a1fc11365f8c585f863a22a9697c89239c452292c40ba79b0d"
-dependencies = [
- "bitflags 2.11.0",
- "block",
- "core-foundation 0.10.1",
- "core-graphics-types",
- "objc",
-]
-
-[[package]]
 name = "colorchoice"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2388,11 +2359,8 @@ dependencies = [
  "async-trait",
  "audioadapter-buffers",
  "chrono",
- "cocoa 0.26.1",
- "core-foundation 0.10.1",
  "cpal",
  "dirs 5.0.1",
- "dispatch2",
  "enigo",
  "env_filter",
  "ferrous-opencc",
@@ -2402,19 +2370,15 @@ dependencies = [
  "hound",
  "indexmap 2.13.0",
  "lazy_static",
- "libc",
  "log",
  "minisign-verify",
  "ndarray",
- "objc",
  "once_cell",
  "ort",
  "raw-window-handle",
  "reqwest 0.12.28",
  "rubato",
  "rusqlite",
- "screencapturekit",
- "security-framework",
  "serde",
  "serde_json",
  "sha2",
@@ -4866,7 +4830,7 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00552ca2dc2f93b84cd7b5581de49549411e4e41d89e1c691bcb93dc4be360c3"
 dependencies = [
- "cocoa 0.22.0",
+ "cocoa",
  "core-foundation 0.7.0",
  "core-foundation-sys 0.7.0",
  "core-graphics 0.19.2",
@@ -5424,12 +5388,6 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
-
-[[package]]
-name = "screencapturekit"
-version = "1.5.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "99b732b2db50b25cfbcb171e1b7abda06e77873aeef493e635eb209482fdd149"
 
 [[package]]
 name = "seahash"
@@ -6476,11 +6434,7 @@ dependencies = [
 name = "tauri-plugin-keyhook"
 version = "0.1.0"
 dependencies = [
- "cocoa 0.26.1",
- "core-foundation 0.10.1",
- "core-graphics 0.24.0",
  "lazy_static",
- "objc",
  "rdev",
  "serde",
  "serde_json",

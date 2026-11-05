@@ -1,11 +1,8 @@
-//! Mac pilot: send synthesized mono PCM only to an explicitly selected virtual output.
+//! Virtual output protocol for translated mono PCM; Windows device routing is pending W5.
 //! The conferencing app must separately select that device as its microphone input.
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{SampleFormat, StreamConfig};
 use std::collections::VecDeque;
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex, OnceLock};
-use std::sync::mpsc::{self, Sender};
-use std::time::Duration;
+use std::sync::mpsc::Sender;
 
 struct OutputSession {
     id: String,
@@ -24,78 +21,15 @@ fn output() -> &'static Mutex<Option<OutputSession>> {
     OUTPUT.get_or_init(|| Mutex::new(None))
 }
 
-fn virtual_device(name: &str) -> bool {
-    let normalized = name.to_ascii_lowercase();
-    normalized.contains("blackhole") || normalized.contains("loopback")
-}
-
 #[tauri::command]
 pub fn list_meeting_virtual_outputs() -> Result<Vec<String>, String> {
-    #[cfg(not(target_os = "macos"))]
-    { return Ok(Vec::new()); }
-    #[cfg(target_os = "macos")]
-    {
-        let devices = cpal::default_host().output_devices().map_err(|e| e.to_string())?;
-        Ok(devices.filter_map(|device| device.name().ok())
-            .filter(|name| virtual_device(name)).collect())
-    }
+    Ok(Vec::new())
 }
 
 #[tauri::command]
 pub fn start_meeting_virtual_output(session_id: String, device_name: String) -> Result<(), String> {
-    #[cfg(not(target_os = "macos"))]
-    { let _ = (session_id, device_name); return Err("当前仅提供 Mac 虚拟输出原型".into()); }
-    #[cfg(target_os = "macos")]
-    {
-        if session_id.is_empty() || !virtual_device(&device_name) {
-            return Err("请明确选择受支持的虚拟音频设备".into());
-        }
-        let samples = Arc::new(Mutex::new(VecDeque::<f32>::new()));
-        let callback_samples = Arc::clone(&samples);
-        let failed = Arc::new(AtomicBool::new(false));
-        let callback_failed = Arc::clone(&failed);
-        let (started_tx, started_rx) = mpsc::sync_channel::<Result<u32, String>>(1);
-        let (shutdown_tx, shutdown_rx) = mpsc::channel::<()>();
-        std::thread::spawn(move || {
-            let started = (|| -> Result<(cpal::Stream, u32), String> {
-                let device = cpal::default_host().output_devices().map_err(|e| e.to_string())?
-                    .find(|device| device.name().ok().as_deref() == Some(device_name.as_str()))
-                    .ok_or_else(|| "虚拟音频设备已断开".to_string())?;
-                let supported = device.supported_output_configs().map_err(|e| e.to_string())?
-                    .filter(|config| config.sample_format() == SampleFormat::F32)
-                    .max_by_key(|config| config.max_sample_rate().0)
-                    .ok_or_else(|| "此虚拟设备不支持浮点 PCM 输出".to_string())?;
-                let rate = 48_000_u32.clamp(supported.min_sample_rate().0, supported.max_sample_rate().0);
-                let config = StreamConfig { channels: supported.channels(),
-                    sample_rate: cpal::SampleRate(rate), buffer_size: cpal::BufferSize::Default };
-                let channels = config.channels as usize;
-                let stream = device.build_output_stream(&config, move |data: &mut [f32], _| {
-                    if let Ok(mut queued) = callback_samples.lock() {
-                        for frame in data.chunks_mut(channels) {
-                            let sample = queued.pop_front().unwrap_or(0.0);
-                            frame.fill(sample);
-                        }
-                    } else { data.fill(0.0); }
-                }, move |_| { callback_failed.store(true, Ordering::SeqCst); }, None)
-                    .map_err(|e| e.to_string())?;
-                stream.play().map_err(|e| e.to_string())?;
-                Ok((stream, rate))
-            })();
-            match started {
-                Ok((_stream, rate)) => {
-                    let _ = started_tx.send(Ok(rate));
-                    let _ = shutdown_rx.recv();
-                }
-                Err(error) => { let _ = started_tx.send(Err(error)); }
-            }
-        });
-        let rate = started_rx.recv_timeout(Duration::from_secs(5))
-            .map_err(|_| "虚拟音频设备启动超时，请检查设备连接".to_string())??;
-        let mut guard = output().lock().map_err(|e| e.to_string())?;
-        *guard = Some(OutputSession { id: session_id, shutdown: shutdown_tx, samples, failed,
-            output_rate: rate, input_rate: 0, next_position: 0.0, last_sample: None });
-        Ok(())
-    }
+    let _ = (session_id, device_name);
+    Err("Windows 虚拟输入尚未接入".into())
 }
 
 #[tauri::command]
@@ -166,4 +100,15 @@ pub fn stop_meeting_virtual_output(session_id: String) -> Result<(), String> {
         if let Some(session) = guard.take() { let _ = session.shutdown.send(()); }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_virtual_output_is_not_reported_as_available() {
+        assert!(list_meeting_virtual_outputs().unwrap().is_empty());
+        assert!(start_meeting_virtual_output("session".into(), "BlackHole".into()).is_err());
+    }
 }

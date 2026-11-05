@@ -1,6 +1,6 @@
 # W0-T5 Mac 专属代码删除清单
 
-状态：待专项确认。当前仅记录清单，尚未执行删除。
+状态：用户已专项确认；本清单中的 38 个独立文件与共用文件内的 Mac 分支已清理。Windows 构建、NSIS、本机安装启动与保留数据卸载均已复验。
 
 依据：上游 `61a17e0`、Windows 分支 `866e686` 及 W0-T4 运行时打包修复。
 删除后必须重新验证 CPU/Vulkan 构建、NSIS 打包与本机安装启动。
@@ -50,8 +50,7 @@ src-tauri/plugins/keyhook/src/macos.rs
 src-tauri/src/audio/system_capture.rs
 ```
 
-`system_capture.rs` 当前由 `audio/mod.rs` 限定为 Mac 模块。
-删除该模块注册；Windows 系统收音仍标为不可用，由 W4 实现。
+`system_capture.rs` 的模块注册已删除；Windows 系统收音仍标为不可用，由 W4 实现。
 
 ## 2. 只删除 Mac 分支或配置
 
@@ -93,5 +92,5 @@ src-tauri/src/audio/system_capture.rs
 
 - 删除 Mac 实现不能将 Windows 占位命令标为已完成。
 - 现有 Windows 麦克风、启动、安装、更新代码不得因清理失效。
-- 验证通过后在 `UPSTREAM.md` 登记本清单及对应提交。
+- 在 `UPSTREAM.md` 登记本清单及对应提交。
 - 所有删除均通过本地 Git 提交记录，未经授权不 push。

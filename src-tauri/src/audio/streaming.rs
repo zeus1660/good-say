@@ -258,9 +258,9 @@ mod meeting_segment_tests {
 
     #[test]
     fn chinese_boundaries_advance_by_character_offset() {
-        let text = "你好。接着说一段未结束的内容";
+        let text = "你好这是一个超过十二个字的完整句子。接着说一段未结束的内容";
         let (chunks, tail) = split_sentences(text);
-        assert_eq!(chunks, vec![("你好。".to_string(), 3)]);
+        assert_eq!(chunks, vec![("你好这是一个超过十二个字的完整句子。".to_string(), 18)]);
         assert_eq!(tail.as_deref(), Some("接着说一段未结束的内容"));
     }
 

@@ -1,11 +1,5 @@
 fn main() {
-    // 为最终二进制添加 Swift 运行时 rpath：screencapturekit 依赖
-    // @rpath/libswift_Concurrency.dylib，但其 build.rs 的 rustc-link-arg
-    // 不会传递到根包产物，需在此处显式指定。
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").expect("Cargo target OS");
-    if target_os == "macos" {
-        println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
-    }
 
     // Stage transcribe-cpp's shared runtime libraries for the installer
     stage_transcribe_runtime_libs(&target_os);
@@ -62,7 +56,6 @@ fn stage_transcribe_runtime_libs(target_os: &str) {
             // Only ship libraries for the target OS, never stale host binaries.
             let is_lib = match target_os {
                 "windows" => name.to_ascii_lowercase().ends_with(".dll"),
-                "macos" => name.ends_with(".dylib"),
                 _ => name.ends_with(".so") || name.contains(".so."),
             };
             if is_lib {

@@ -7,7 +7,7 @@ This repository is the GoodSay Windows client.
 - Windows main repository: `https://github.com/zeus1660/good-say.git`
 - Upstream functional reference: `https://gitee.com/baobaoshinib/goodsay.git`
 - Windows remote name: `origin`
-- Upstream remote name: `upstream`
+- Existing local remote name: `upstream` (not used for synchronization)
 
 ## Current Baseline
 
@@ -28,12 +28,11 @@ Submit a proposed contract change to the project owner before implementation.
 
 ## Alignment Process
 
-1. Fetch `upstream` before each W0-W5 phase.
-2. Review commits after the last reviewed upstream commit.
-3. Port shared product behavior to the Windows implementation.
-4. Do not copy Mac-only runtime or platform code.
-5. Run the relevant Windows verification tasks.
-6. Record the reviewed commit and the ported behavior below.
+1. Before each W0-W5 phase, inspect Gitee commits and diffs directly on the Gitee website, starting after the last reviewed upstream commit. Do not fetch, pull, clone, or merge upstream code into this repository.
+2. List changed shared product behavior and record the upstream commit ID.
+3. Implement selected behavior independently in the Windows repository; leave Mac-only runtime and platform code on Gitee.
+4. Verify each selected behavior on Windows and record its result below.
+5. Submit proposed changes to shared contracts to the project owner before implementation.
 
 ## Alignment History
 
@@ -43,4 +42,6 @@ Submit a proposed contract change to the project owner before implementation.
 
 ## Mac-Only Removal Manifest
 
-Pending W0-T5 review.
+The approved final removal list (38 whole files and the Mac-only branches in shared files) is in [build-tools/windows-mac-removal.md](build-tools/windows-mac-removal.md). The manifest also identifies the shared voice, session, subtitle, and PCM code that remains.
+
+W0-T5 Windows verification: CPU and Vulkan check/release, NSIS bundle, installed-app startup, runtime DLL loading, and data-preserving uninstall. Reports: `build-reports/2026-11-05T04-37-00-247Z-win32-check/`, `2026-11-05T04-38-43-069Z-win32-release/`, `2026-11-05T04-42-31-278Z-win32-check/`, `2026-11-05T04-43-01-194Z-win32-release/`, `2026-11-05T04-46-03-201Z-win32-bundle/`, and `build-reports/manual/W0-T5/`. These pre-commit build reports identify the previous commit and a dirty working tree; they are not a clean-commit build.

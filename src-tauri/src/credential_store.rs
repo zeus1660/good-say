@@ -2,32 +2,6 @@
 
 const SERVICE: &str = "com.miaohua.desktop";
 
-#[cfg(target_os = "macos")]
-pub fn set(account: &str, secret: &str) -> Result<(), String> {
-    security_framework::passwords::set_generic_password(SERVICE, account, secret.as_bytes())
-        .map_err(|e| format!("写入 macOS 钥匙串失败: {e}"))
-}
-
-#[cfg(target_os = "macos")]
-pub fn get(account: &str) -> Result<Option<String>, String> {
-    match security_framework::passwords::get_generic_password(SERVICE, account) {
-        Ok(bytes) => String::from_utf8(bytes)
-            .map(Some)
-            .map_err(|_| "钥匙串中的凭证不是有效 UTF-8".to_string()),
-        Err(error) if error.code() == -25300 => Ok(None),
-        Err(error) => Err(format!("读取 macOS 钥匙串失败: {error}")),
-    }
-}
-
-#[cfg(target_os = "macos")]
-pub fn delete(account: &str) -> Result<(), String> {
-    match security_framework::passwords::delete_generic_password(SERVICE, account) {
-        Ok(()) => Ok(()),
-        Err(error) if error.code() == -25300 => Ok(()),
-        Err(error) => Err(format!("删除 macOS 钥匙串凭证失败: {error}")),
-    }
-}
-
 #[cfg(windows)]
 mod windows_store {
     use std::ffi::c_void;
@@ -179,17 +153,17 @@ mod linux_store {
 #[cfg(target_os = "linux")]
 pub use linux_store::{delete, get, set};
 
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn set(_account: &str, _secret: &str) -> Result<(), String> {
     Err("此平台没有配置系统凭证库，拒绝将凭证写入普通文件".into())
 }
 
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn get(_account: &str) -> Result<Option<String>, String> {
     Ok(None)
 }
 
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn delete(_account: &str) -> Result<(), String> {
     Ok(())
 }

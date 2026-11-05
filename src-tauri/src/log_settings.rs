@@ -94,14 +94,6 @@ pub fn open_log_dir() -> Result<(), String> {
             .map_err(|e| format!("Failed to open log directory: {}", e))?;
     }
 
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(&log_dir)
-            .spawn()
-            .map_err(|e| format!("Failed to open log directory: {}", e))?;
-    }
-
     #[cfg(target_os = "linux")]
     {
         std::process::Command::new("xdg-open")

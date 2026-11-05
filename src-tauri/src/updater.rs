@@ -211,16 +211,6 @@ pub fn exit_app(app_handle: tauri::AppHandle) {
         }
     }
 
-    // 【macOS Metal 修复】等待 GPU 操作完成
-    // Metal 的 ResidencySet 需要等待所有 GPU 操作完成才能正确销毁
-    // 否则在退出时会触发断言错误：GGML_ASSERT([rsets->data count] == 0)
-    #[cfg(target_os = "macos")]
-    {
-        info!("[ExitApp] 等待 Metal 资源同步...");
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        info!("[ExitApp] Metal 资源同步完成");
-    }
-
     info!("[ExitApp] 所有资源清理完成，退出应用");
     app_handle.exit(0);
 }
@@ -230,31 +220,7 @@ pub fn exit_app(app_handle: tauri::AppHandle) {
 
 /// 获取当前平台的标识
 fn get_platform_target() -> &'static str {
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    {
-        "windows-x86_64"
-    }
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    {
-        "darwin-aarch64"
-    }
-    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-    {
-        "darwin-x86_64"
-    }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    {
-        "linux-x86_64"
-    }
-    #[cfg(not(any(
-        all(windows, target_arch = "x86_64"),
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "macos", target_arch = "x86_64"),
-        all(target_os = "linux", target_arch = "x86_64")
-    )))]
-    {
-        "unknown"
-    }
+    "windows-x86_64"
 }
 
 /// 从 GitHub/Gitee API 获取最新版本号
@@ -478,12 +444,7 @@ pub async fn download_and_install_update_v2(
 
     // 获取临时目录
     let temp_dir = std::env::temp_dir();
-    #[cfg(target_os = "windows")]
     let update_name = format!("goodsay-update-{}.exe", uuid::Uuid::new_v4());
-    #[cfg(target_os = "macos")]
-    let update_name = format!("goodsay-update-{}.app.tar.gz", uuid::Uuid::new_v4());
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let update_name = format!("goodsay-update-{}", uuid::Uuid::new_v4());
     let file_path = temp_dir.join(update_name);
 
     info!("[UpdaterV2] Download destination: {}", file_path.display());
@@ -601,7 +562,6 @@ fn install_update_v2(file_path: &PathBuf, app_handle: &tauri::AppHandle) -> Resu
         return Err(format!("File not found: {}", file_path.display()));
     }
 
-    #[cfg(target_os = "windows")]
     {
         use std::process::Command;
 
@@ -657,186 +617,6 @@ fn install_update_v2(file_path: &PathBuf, app_handle: &tauri::AppHandle) -> Resu
                 return Err(format!("Failed to launch installer: {}", e));
             }
         }
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        use std::process::Command;
-
-        info!("[UpdaterV2] Installing macOS update...");
-
-        // 获取当前应用的可执行文件路径
-        let current_exe = std::env::current_exe()
-            .map_err(|e| format!("Failed to get current exe path: {}", e))?;
-
-        info!("[UpdaterV2] Current exe path: {}", current_exe.display());
-
-        // 从可执行文件路径向上查找 .app 包路径
-        // 这样无论从 .app 包内启动，还是从开发目录启动，都能正确找到路径
-        let app_path = current_exe
-            .ancestors()
-            .find(|p| p.extension().map(|ext| ext == "app").unwrap_or(false))
-            .ok_or_else(|| "Failed to find .app bundle in path".to_string())?
-            .to_path_buf();
-
-        info!("[UpdaterV2] Current app path: {}", app_path.display());
-
-        let app_name = app_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("GoodSay.app");
-
-        // 动态获取可执行文件名，而不是硬编码
-        let exe_name = current_exe
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("goodsay-tauri");
-
-        // 创建临时解压目录
-        let temp_extract_dir = std::env::temp_dir().join("goodsay_update");
-
-        if temp_extract_dir.exists() {
-            fs::remove_dir_all(&temp_extract_dir)
-                .map_err(|e| format!("Failed to clean temp dir: {}", e))?;
-        }
-        fs::create_dir_all(&temp_extract_dir)
-            .map_err(|e| format!("Failed to create temp dir: {}", e))?;
-
-        // 解压 tar.gz 文件
-        let extract_result = Command::new("tar")
-            .arg("-xzf")
-            .arg(file_path)
-            .arg("-C")
-            .arg(&temp_extract_dir)
-            .output();
-
-        match extract_result {
-            Ok(output) => {
-                if !output.status.success() {
-                    let stderr = String::from_utf8_lossy(&output.stderr);
-                    return Err(format!("Failed to extract archive: {}", stderr));
-                }
-
-                info!("[UpdaterV2] Archive extracted successfully");
-
-                // 查找解压后的 .app 文件
-                let extracted_app = temp_extract_dir.join(app_name);
-                if !extracted_app.exists() {
-                    return Err(format!("Extracted app not found at {:?}", extracted_app));
-                }
-
-                // 创建备份目录
-                let backup_dir = std::env::temp_dir().join("goodsay_backup");
-                if !backup_dir.exists() {
-                    fs::create_dir_all(&backup_dir)
-                        .map_err(|e| format!("Failed to create backup dir: {}", e))?;
-                }
-
-                // 尝试移动当前应用到备份目录
-                let move_result = fs::rename(&app_path, backup_dir.join("old_app"));
-                let need_authorization = match move_result {
-                    Ok(_) => {
-                        info!("[UpdaterV2] Old app moved to backup");
-                        false
-                    }
-                    Err(err) => {
-                        if err.kind() == std::io::ErrorKind::PermissionDenied {
-                            info!("[UpdaterV2] Permission denied, will use AppleScript for admin privileges");
-                            true
-                        } else {
-                            return Err(format!("Failed to backup old app: {}", err));
-                        }
-                    }
-                };
-
-                if need_authorization {
-                    // 使用 AppleScript 请求管理员权限来替换应用
-                    let apple_script = format!(
-                        "do shell script \"rm -rf '{}' && mv -f '{}' '{}'\" with administrator privileges",
-                        app_path.display(),
-                        extracted_app.display(),
-                        app_path.display()
-                    );
-
-                    info!("[UpdaterV2] Requesting admin privileges via AppleScript...");
-
-                    let script_result = Command::new("osascript")
-                        .arg("-e")
-                        .arg(&apple_script)
-                        .output();
-
-                    match script_result {
-                        Ok(result) => {
-                            if !result.status.success() {
-                                let stderr = String::from_utf8_lossy(&result.stderr);
-                                return Err(format!("AppleScript failed: {}", stderr));
-                            }
-                            info!("[UpdaterV2] App replaced with admin privileges");
-                        }
-                        Err(e) => {
-                            return Err(format!("Failed to run AppleScript: {}", e));
-                        }
-                    }
-                } else {
-                    // 权限足够，直接移动新应用
-                    info!("[UpdaterV2] Moving new app to destination...");
-                    fs::rename(&extracted_app, &app_path)
-                        .map_err(|e| format!("Failed to move new app: {}", e))?;
-                }
-
-                // 清理临时目录
-                fs::remove_dir_all(&temp_extract_dir).ok();
-                fs::remove_dir_all(&backup_dir).ok();
-
-                info!("[UpdaterV2] Installation complete");
-
-                // 移除隔离标记，避免 Gatekeeper 阻止新应用
-                // 下载的 .app.tar.gz 解压后会被 macOS 标记为"隔离"
-                // 必须移除这个标记，否则更新后的应用无法启动
-                info!("[UpdaterV2] Removing quarantine attribute...");
-                let xattr_result = Command::new("xattr")
-                    .arg("-cr")
-                    .arg(&app_path)
-                    .output();
-
-                match xattr_result {
-                    Ok(output) => {
-                        if output.status.success() {
-                            info!("[UpdaterV2] Quarantine attribute removed successfully");
-                        } else {
-                            let stderr = String::from_utf8_lossy(&output.stderr);
-                            warn!("[UpdaterV2] Failed to remove quarantine attribute: {}", stderr);
-                        }
-                    }
-                    Err(e) => {
-                        warn!("[UpdaterV2] Failed to run xattr command: {}", e);
-                    }
-                }
-
-                // 重启应用
-                info!("[UpdaterV2] Restarting app...");
-
-                // 使用动态获取的可执行文件名
-                let app_exe = app_path.join("Contents").join("MacOS").join(exe_name);
-                if app_exe.exists() {
-                    // 启动新实例
-                    let _ = std::process::Command::new(&app_exe).spawn();
-                    // 等待一下确保新进程启动
-                    std::thread::sleep(std::time::Duration::from_millis(500));
-                }
-
-                // 退出当前应用
-                app_handle.exit(0);
-            }
-            Err(e) => {
-                return Err(format!("Failed to run tar command: {}", e));
-            }
-        }
-    }
-
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        return Err("Installation not supported on this platform".to_string());
     }
 
     Ok(())

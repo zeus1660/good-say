@@ -21,9 +21,3 @@ rdev = { version = "0.5", features = ["unstable_grab"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # Windows 平台目前仅使用 rdev，不需要额外的 Windows API
-
-[target.'cfg(target_os = "macos")'.dependencies]
-core-graphics = "0.24"
-core-foundation = "0.10"
-cocoa = "0.26"
-objc = "0.2"

@@ -15,14 +15,9 @@ mod streaming;
 mod streaming_decoder;
 mod vad;
 
-#[cfg(target_os = "macos")]
-mod system_capture;
-
 pub use aec::NlmsAec;
 pub use capture::AudioCapture;
 pub use input_source::{InputSource, MixWeights};
-#[cfg(target_os = "macos")]
-pub use system_capture::{has_screen_capture_permission, SystemCapture};
 pub use decoder::{get_audio_info, decode_audio_file, AudioInfo, DecoderError};
 pub use silero::SileroVad;
 pub use stream_router::{StreamCmd, StreamRouter};

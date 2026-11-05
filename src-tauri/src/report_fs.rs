@@ -386,14 +386,6 @@ pub fn open_path(
     let root = report_root(&services)?;
     let path = scoped_path(&root, &path)?;
     let output = {
-        #[cfg(target_os = "macos")]
-        {
-            let mut command = std::process::Command::new("open");
-            if reveal {
-                command.arg("-R");
-            }
-            command.arg(&path).output()
-        }
         #[cfg(target_os = "windows")]
         {
             let mut command = std::process::Command::new("explorer");
@@ -402,7 +394,7 @@ pub fn open_path(
             }
             command.arg(&path).output()
         }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        #[cfg(not(target_os = "windows"))]
         {
             std::process::Command::new("xdg-open").arg(&path).output()
         }

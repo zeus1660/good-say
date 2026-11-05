@@ -56,24 +56,12 @@ pub fn resolve_resource_path(relative_path: &str) -> Result<PathBuf, String> {
     // 1. Development: relative to cwd (src-tauri/)
     candidates.push(PathBuf::from(relative_path));
 
-    // 2. macOS bundle: .app/Contents/Resources/resources/...
-    #[cfg(target_os = "macos")]
-    {
-        if let Ok(exe) = env::current_exe() {
-            // exe is at Contents/MacOS/GoodSay
-            // Resources are at Contents/Resources/
-            if let Some(contents_dir) = exe.parent().and_then(|p| p.parent()) {
-                candidates.push(contents_dir.join("Resources").join(relative_path));
-            }
-        }
-    }
-
-    // 3. Installed: Application directory
+    // Installed: Application directory
     if let Ok(app_dir) = application_dir() {
         candidates.push(app_dir.join(relative_path));
     }
 
-    // 4. Portable: next to executable
+    // Portable: next to executable
     if let Ok(exe) = env::current_exe() {
         if let Some(exe_dir) = exe.parent() {
             candidates.push(exe_dir.join(relative_path));

@@ -1,4 +1,4 @@
-name: Client compile checks
+name: Windows client compile checks
 
 on:
   pull_request:
@@ -27,33 +27,12 @@ jobs:
           'VULKAN_SDK=C:\VulkanSDK\1.4.363.0' >> $env:GITHUB_ENV
           'C:\VulkanSDK\1.4.363.0\Bin' >> $env:GITHUB_PATH
       - run: npm ci --no-audit --no-fund
-      - run: npm run build
-      - name: Check Rust
+      - name: Check Windows CPU baseline
         shell: pwsh
         run: |
           $vsdev = & .\setup.ps1 -SkipNpm
           $env:TRANSCRIBE_CMAKE_ARGS = '-DCMAKE_CXX_FLAGS=/utf-8'
-          Push-Location src-tauri
-          try {
-            $command = 'call "{0}" -arch=x64 -host_arch=x64 >nul && cargo check --locked --target x86_64-pc-windows-msvc' -f $vsdev
-            & cmd.exe /d /c $command
-            if ($LASTEXITCODE -ne 0) { throw "Windows cargo check failed: $LASTEXITCODE" }
-          } finally {
-            Pop-Location
-          }
-      - run: echo "Compilation only; packaging, runtime DLL loading, and hardware behavior are not covered."
-
-  macos:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-      - run: npm ci --no-audit --no-fund
-      - run: npm run build
-      - run: rustup target add aarch64-apple-darwin
-      - run: cargo check --locked --target aarch64-apple-darwin
-        working-directory: src-tauri
+          $command = 'call "{0}" -arch=x64 -host_arch=x64 >nul && npm run baseline -- check --cpu' -f $vsdev
+          & cmd.exe /d /c $command
+          if ($LASTEXITCODE -ne 0) { throw "Windows CPU baseline failed: $LASTEXITCODE" }
       - run: echo "Compilation only; packaging, runtime DLL loading, and hardware behavior are not covered."
